@@ -15,6 +15,9 @@ const S = {
   lang: 'en', token: null, stars: [], byId: new Map(), selected: null, detail: null, tab: null,
   view: 'galaxy', viewStarId: null, viewPlanetIdx: null, viewDetail: null, data: null, exo: null, tour: null,
 };
+// Set only while running inside Ultra Study's iframe (lib/ultra-study-bridge.js); null on the standalone site.
+const host = window.UltraStudy?.state.embedded ? window.UltraStudy : null;
+const hostLang = (l) => { const k = String(l || '').slice(0, 2).toLowerCase(); return LANGS[k] ? k : 'en'; };   // 'zh-CN' → 'zh'
 const $ = (sel, root = document) => root.querySelector(sel);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const store = {
@@ -198,6 +201,7 @@ function renderLearn() {
 async function goTour(k) {
   const tr = TOURS.find((x) => x.id === S.tour.id), st = tr.steps[k]; if (!st) return;
   S.tour.k = k; renderLeft(true);
+  if (k === tr.steps.length - 1) host?.award('tour-' + tr.id, tr.icon);
   if (st.dso) {
     if (S.view !== 'galaxy') exitToGalaxy();
     const o = dsoList.find((x) => x.id === st.dso);
@@ -591,7 +595,7 @@ $('#search-results').addEventListener('click', (e) => {
 
 function setLang(l) {
   S.lang = LANGS[l] ? l : 'en';
-  store.set('ku.lang', S.lang);
+  if (!host) store.set('ku.lang', S.lang);   // inside Ultra Study the host decides; keep the visitor's own choice untouched
   document.documentElement.lang = S.lang;
   document.title = t('app.fullTitle');
   document.querySelectorAll('[data-i18n]').forEach((el) => { el.textContent = t(el.dataset.i18n); });
@@ -1227,7 +1231,7 @@ function unpackCatalog({ n, data }) {
 async function boot() {
   const saved = store.get('ku.lang');
   const nav = (navigator.language || 'en').toLowerCase();
-  S.lang = saved && LANGS[saved] ? saved : nav.startsWith('zh') ? 'zh' : nav.startsWith('es') ? 'es' : 'en';
+  S.lang = host?.state.lang ? hostLang(host.state.lang) : saved && LANGS[saved] ? saved : nav.startsWith('zh') ? 'zh' : nav.startsWith('es') ? 'es' : 'en';
   S.token = store.get('ku.token');
   if (S.token && S.token.length !== 64) { S.token = null; store.set('ku.token', null); }   // sessions of the former game
   const cat = await fetch('api/catalog/stars').then((r) => r.json());
@@ -1257,6 +1261,10 @@ async function boot() {
   if (store.get('ku.debug')) window.__ku = { S, get rv() { return rv; }, get sys() { return sys; }, get map() { return map; } };
   sys = createSystemView($('#sysview'), { onPick: onViewPick, planetName: pName, starName });
   setLang(S.lang);
+  if (host) {
+    host.onLocale((l) => { if (hostLang(l) !== S.lang) setLang(hostLang(l)); });
+    host.ready({ title: t('app.fullTitle') });
+  }
   map.flyTo(0, 60);
   loadDatasets();
   loadAnnouncements();

@@ -31,6 +31,10 @@ python3 tools/prep_sky.py            # 背景星空，随程序发布
 ```
 恒星编号固定在 `data-raw/gaia_ids.json` 和 `data-raw/aliases.json`，这两个文件要保留。
 
+## 嵌入超级学堂（Ultra Study）
+超级学堂用 iframe 打开本站，网址带 `?lang=…&host=ultra-study`。`static/lib/ultra-study-bridge.js` 是对方提供的适配脚本副本，`js/app.js` 里的 `host` 负责跟随语言（不改访客自己保存的语言）、走完导览时发贴纸。单独打开本站时 `host` 为 `null`，行为不变。
+nginx 不要给 `/universe/` 加 `X-Frame-Options` 或限制性的 `frame-ancestors`，否则嵌入会失效。
+
 ## 运行与测试
 ```bash
 cd server && JAVA_HOME=/Library/Java/JavaVirtualMachines/temurin-8.jdk/Contents/Home mvn package
