@@ -1,0 +1,48 @@
+# 星穹志 Astra Cognita
+
+天文科普网站：用公开的科学数据重建太阳周围 120 光年的星空，外加系外行星、天象日历、地球天文台、银河系与深空天体。中 / 英 / 西三语。
+（2026-12 之前是一款放置游戏；旧版源码备份在 `../dist/known-universe-src-20261220.tar.gz`。）
+
+## 结构
+- `server/` Spring Boot 2.7 + MyBatis-Plus，默认内嵌 H2（MySQL 模式），可用 `KU_DB_URL/KU_DB_USER/KU_DB_PASS` 换库
+  - `astro/` 星表、系外行星匹配与估算、星座、日月行星位置
+  - `service/` 数据集更新（校验 → 启用 → 可退回）、天象、管理员、备份
+  - `resources/static/` 前端：原生 JS + Three.js；文案在 `js/i18n.js`，导览与知识卡片在 `js/learn.js`
+- `tools/` 数据处理脚本，`data-raw/` 原始数据
+- `run-local/` 本地实例
+
+## 更新数据
+管理员登录（“关于”页底部）→ 管理。新数据先校验，不合格不会启用；每个数据集都能退回上一版。
+
+| 数据集 | 来源 | 怎么更新 |
+|---|---|---|
+| 系外行星 | NASA Exoplanet Archive | 后台一键更新；每天自动检查 |
+| 卫星星历 | JPL Horizons | 后台一键更新；服务器连不上 JPL 时，本机运行 `python3 tools/fetch_ephemeris.py`，上传 `static/data/moons.json` |
+| 小天体 | JPL SBDB | 同上，脚本是 `tools/prep_smallbodies.py`，上传 `static/data/smallbodies.json` |
+| 恒星星表 | HYG + ESA Gaia | 后台只检查新版本；在本机重建后上传 `stars.json` |
+
+重建星表（盖亚查询约需十几分钟，不要并行跑多份）：
+```bash
+curl -L -o data-raw/hyg.csv <codeberg.org/astronexus/hyg 的 /media/ 链接，raw 链接只是 LFS 指针>
+python3 tools/fetch_gaia.py          # 120 光年内的盖亚源 → data-raw/gaia.csv
+python3 tools/fetch_gaia.py 120 hip  # 依巴谷恒星的盖亚视差 → data-raw/gaia_hip.csv
+python3 tools/prep_catalog.py        # → server/src/main/resources/data/stars.json
+python3 tools/prep_sky.py            # 背景星空，随程序发布
+```
+恒星编号固定在 `data-raw/gaia_ids.json` 和 `data-raw/aliases.json`，这两个文件要保留。
+
+## 运行与测试
+```bash
+cd server && JAVA_HOME=/Library/Java/JavaVirtualMachines/temurin-8.jdk/Contents/Home mvn package
+PORT=8091 ../run-local/start.sh
+```
+环境变量：`KU_PORT`(8090)、`KU_DATA`(./data)、`KU_ADMIN_USER` / `KU_ADMIN_PASSWORD`（首次建立管理员，至少 12 位）、`KU_AUTO_UPDATE`(true)。
+
+## 部署（39.106.20.204）
+源码在服务器上构建：同步到 `/www/wwwroot/known-universe/src-build`，运行 `deploy.sh`（保留 `known-universe.jar.prev`）。`static/tex` 贴图只在服务器的 src-build 里，同步时不要删。
+nginx 路由 `/universe/`：`/www/server/panel/vhost/nginx/extension/a.bb/known-universe.conf`。
+
+## 数据许可
+- HYG v4.4 © astronexus，CC BY-SA 4.0
+- Gaia DR4：ESA/Gaia/DPAC，**CC BY-NC 3.0 IGO，仅限非商业使用**（星表中源自盖亚的部分沿用此许可）
+- NASA Exoplanet Archive · JPL Horizons / SBDB · USGS · Solar System Scope（CC BY 4.0）· three.js（MIT）

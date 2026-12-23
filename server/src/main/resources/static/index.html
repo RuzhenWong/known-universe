@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="zh">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+  <title>星穹志 · Astra Cognita</title>
+  <meta name="description" content="用公开科学数据重建的真实星空：太阳周围 120 光年的恒星、已确认的系外行星、天象日历和地球天文台。Explore the real stars around the Sun: Gaia DR4, confirmed exoplanets, sky events.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='30' fill='%2303040a'/%3E%3Ccircle cx='32' cy='32' r='9' fill='%23ffd88a'/%3E%3Ccircle cx='32' cy='32' r='20' fill='none' stroke='%2330ffb0' stroke-width='2'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="css/app.css">
+  <script type="importmap">{ "imports": { "three": "./lib/three.module.min.js" } }</script>
+</head>
+<body>
+  <div id="map"></div>
+  <div id="sysview" class="hidden"></div>
+  <div id="realview" class="hidden"></div>
+  <div id="crumbs" class="hidden"></div>
+  <div id="basis" class="hidden"></div>
+
+  <header id="topbar">
+    <div class="brand"><span class="logo"></span><span data-i18n="app.title"></span></div>
+    <div id="resources"></div>
+    <div class="top-right">
+      <select id="lang-top" aria-label="Language"></select>
+    </div>
+  </header>
+
+  <nav id="dock"></nav>
+
+  <section id="panel-left" class="panel hidden"><button class="close" data-close="left">×</button><div class="body"></div></section>
+  <section id="panel-star" class="panel hidden"><button class="close" data-close="star">×</button><div class="body"></div></section>
+
+  <div id="mapbar">
+    <button id="btn-earth" class="chip earth" data-i18n="obs.btn"></button>
+    <button id="btn-home" class="chip" data-i18n="map.reset"></button>
+    <label class="chip check"><input type="checkbox" id="chk-labels" checked> <span data-i18n="map.labels"></span></label>
+    <label class="chip check"><input type="checkbox" id="chk-marks" checked> <span data-i18n="map.marks"></span></label>
+    <div class="search"><input id="search" autocomplete="off"><div id="search-results"></div></div>
+  </div>
+  <div id="legend"></div>
+  <div id="toasts"></div>
+  <div id="modal" class="hidden"><div class="modal-card"></div></div>
+  <div id="announce" class="hidden"></div>
+  <div id="moment" class="hidden"><div class="moment-text"></div></div>
+  <div id="prologue" class="hidden"><div class="pro-scroll"><div class="pro-text"></div></div><button class="pro-skip"></button></div>
+  <footer id="credits" data-i18n="credits.short"></footer>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>

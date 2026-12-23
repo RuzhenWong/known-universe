@@ -1,0 +1,39 @@
+server:
+  port: ${KU_PORT:8090}
+  address: ${KU_ADDRESS:0.0.0.0}
+  compression:
+    enabled: true
+    mime-types: application/json,text/html,text/css,application/javascript
+spring:
+  web:
+    resources:
+      cache:
+        # always revalidate (ETag / Last-Modified → 304), so a deploy never mixes old and new modules
+        cachecontrol:
+          no-cache: true
+        use-last-modified: true
+  datasource:
+    # Embedded H2 by default. To use PostgreSQL, point KU_DB_URL at it,
+    # e.g. jdbc:postgresql://db-host:5432/astra, plus KU_DB_USER / KU_DB_PASS. schema.sql is portable across both.
+    url: ${KU_DB_URL:jdbc:h2:file:${KU_DATA:./data}/ku;MODE=MySQL;DATABASE_TO_LOWER=TRUE;AUTO_SERVER=FALSE}
+    username: ${KU_DB_USER:sa}
+    password: ${KU_DB_PASS:}
+    hikari:
+      maximum-pool-size: ${KU_DB_POOL:10}
+  sql:
+    init:
+      mode: always
+      schema-locations: classpath:schema.sql
+mybatis-plus:
+  configuration:
+    map-underscore-to-camel-case: true
+  global-config:
+    banner: false
+    db-config:
+      id-type: auto
+site:
+  # The administrator account: username, and the password used only to create it on first start (keep both in the server env file).
+  admin-user: ${KU_ADMIN_USER:}
+  admin-password: ${KU_ADMIN_PASSWORD:}
+  # Daily automatic refresh of the NASA exoplanet list and the JPL moon ephemerides.
+  auto-update: ${KU_AUTO_UPDATE:true}

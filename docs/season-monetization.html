@@ -1,0 +1,289 @@
+<title>星穹志赛季与付费设计</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@600;800&family=Noto+Sans+SC:wght@400;500;700&family=JetBrains+Mono:wght@500&display=swap">
+<style>
+/* Layout: a single reading column (≈ 40em) with full-width decision panels; tables scroll inside their own box. */
+:root {
+  --bg: #f4f6f9;          /* cool paper */
+  --surface: #ffffff;
+  --ink: #18202c;         /* body text */
+  --muted: #5b6678;
+  --line: #d9dfe8;
+  --accent: #2b4f9e;      /* deep observatory blue */
+  --star: #c2780f;        /* stellar amber: used only for "recommended" */
+  --ok: #1f7a4d; --no: #a33a3a;
+  --tint: #e9eef7;
+  --f-display: "Noto Serif SC", "Songti SC", serif;
+  --f-body: "Noto Sans SC", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+  --f-mono: "JetBrains Mono", ui-monospace, Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #0e131b; --surface: #151c27; --ink: #e3e8f0; --muted: #9aa6b8; --line: #2a3446;
+  --accent: #8fb0ff; --star: #f0b04a; --ok: #6fd3a0; --no: #ff8f8f; --tint: #1a2333; color-scheme: dark; } }
+:root[data-theme="dark"] {
+  --bg: #0e131b; --surface: #151c27; --ink: #e3e8f0; --muted: #9aa6b8; --line: #2a3446;
+  --accent: #8fb0ff; --star: #f0b04a; --ok: #6fd3a0; --no: #ff8f8f; --tint: #1a2333; color-scheme: dark; }
+
+body { background: var(--bg); color: var(--ink); font-family: var(--f-body); font-size: 16px; line-height: 1.75; }
+.wrap { max-width: 46rem; margin: 0 auto; padding-block: 40px 80px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+header { display: grid; gap: 10px; padding-bottom: 24px; border-bottom: 1px solid var(--line); }
+.eyebrow { font-family: var(--f-mono); font-size: 12px; letter-spacing: .12em; color: var(--accent); text-transform: uppercase; }
+h1 { font-family: var(--f-display); font-weight: 800; font-size: clamp(28px, 6vw, 40px); line-height: 1.25; margin: 0; text-wrap: balance; }
+h2 { font-family: var(--f-display); font-weight: 600; font-size: 23px; margin: 48px 0 12px; text-wrap: balance; display: flex; gap: 12px; align-items: baseline; }
+h2 .no { font-family: var(--f-mono); font-size: 14px; color: var(--accent); font-weight: 500; }
+h3 { font-size: 17px; margin: 28px 0 8px; }
+p { margin: 0 0 12px; }
+.lede { font-size: 17px; color: var(--muted); }
+.meta { font-size: 13px; color: var(--muted); font-family: var(--f-mono); }
+ul, ol { padding-left: 1.3em; margin: 0 0 12px; }
+li { margin: 4px 0; }
+strong { font-weight: 700; }
+.summary { background: var(--tint); border-radius: 10px; padding: 18px 20px; display: grid; gap: 6px; margin-top: 24px; }
+.summary b { color: var(--accent); }
+
+.rules { counter-reset: r; list-style: none; padding: 0; display: grid; gap: 10px; }
+.rules li { counter-increment: r; display: grid; grid-template-columns: 2.2em 1fr; gap: 8px; margin: 0; }
+.rules li::before { content: counter(r); font-family: var(--f-mono); color: var(--accent); font-size: 14px; padding-top: 3px; }
+.rules .src { font-size: 12px; color: var(--muted); }
+
+.decision { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 18px 18px 8px; margin: 18px 0; }
+.decision h3 { margin: 0 0 4px; font-size: 18px; }
+.decision .q { color: var(--muted); font-size: 14px; margin-bottom: 12px; }
+.opt { display: grid; grid-template-columns: 2.4em 1fr; gap: 6px 10px; padding: 12px 0; border-top: 1px dashed var(--line); }
+.opt .k { font-family: var(--f-mono); font-weight: 500; color: var(--muted); padding-top: 2px; }
+.opt.rec .k { color: var(--star); }
+.opt .t { font-weight: 700; }
+.pill { display: inline-block; font-size: 12px; font-weight: 700; padding: 1px 8px; border-radius: 99px; margin-left: 6px; vertical-align: 2px; }
+.pill.rec { color: var(--star); border: 1px solid var(--star); }
+.pill.no { color: var(--no); border: 1px solid var(--no); }
+.pill.virt { color: var(--accent); border: 1px solid var(--accent); }
+.opt p { margin: 4px 0 0; font-size: 15px; color: var(--ink); }
+
+.tbl { overflow-x: auto; margin: 12px 0 16px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+table { border-collapse: collapse; width: 100%; min-width: 560px; font-size: 14.5px; }
+th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font-size: 12px; letter-spacing: .06em; color: var(--muted); font-weight: 700; background: var(--tint); }
+tr:last-child td { border-bottom: 0; }
+td.y { color: var(--ok); font-weight: 700; white-space: nowrap; }
+td.n { color: var(--no); font-weight: 700; white-space: nowrap; }
+.num { font-family: var(--f-mono); font-variant-numeric: tabular-nums; }
+
+.season { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 16px 18px; margin: 14px 0; display: grid; gap: 6px; }
+.season .head { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: baseline; }
+.season .name { font-family: var(--f-display); font-weight: 600; font-size: 19px; }
+.season .fact { font-size: 13.5px; color: var(--muted); }
+.season dl { display: grid; grid-template-columns: 5.5em 1fr; gap: 4px 10px; margin: 6px 0 0; font-size: 15px; }
+.season dt { color: var(--muted); }
+.season dd { margin: 0; min-width: 0; }
+
+.timeline { display: grid; grid-template-columns: repeat(10, 1fr); gap: 3px; margin: 12px 0 6px; }
+.timeline span { height: 28px; border-radius: 4px; background: var(--tint); font-family: var(--f-mono); font-size: 11px; display: grid; place-items: center; color: var(--muted); }
+.timeline .pre { background: color-mix(in srgb, var(--accent) 25%, var(--surface)); color: var(--ink); }
+.timeline .on { background: var(--accent); color: var(--surface); }
+.timeline .end { background: var(--star); color: var(--surface); }
+.legend { display: flex; flex-wrap: wrap; gap: 14px; font-size: 13px; color: var(--muted); }
+.legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
+
+.note { border-left: 3px solid var(--accent); padding: 4px 0 4px 14px; color: var(--muted); font-size: 15px; margin: 12px 0; }
+.qs li { margin: 8px 0; }
+footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line); font-size: 13px; color: var(--muted); }
+a { color: var(--accent); }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+</style>
+
+<div class="wrap">
+<header>
+  <div class="eyebrow">星穹志 · Astra Cognita · 设计稿 v0.1 · 待审阅</div>
+  <h1>赛季与付费设计</h1>
+  <p class="lede">在“不掠夺、低消费、付费只加速、稀有材料只来自赛季”的前提下，赛季怎么运转、钱从哪里来、怎样保证免费玩家不被碾压。</p>
+  <div class="meta">2026-10-15 · 依据：企划书 v0.1 第 14、15 章，以及你在开发过程中补充的要求</div>
+</header>
+
+<div class="summary">
+  <div><b>一句话：</b>赛季是主服里每 10 周一次的限时远征，通过一条标明“虚构”的临时时空通道去往真实存在的远方天体，带回只能用于外观、创作和全服地标的稀有材料。</div>
+  <div><b>付费：</b>只卖外观、便利订阅和“星辰赠礼”的呈现；赛季材料和资源一律不卖。</div>
+  <div><b>你需要拍板的 3 件事</b>见第 2 节，每项都给了我的推荐。</div>
+</div>
+
+<h2><span class="no">1</span>不可违背的原则</h2>
+<ol class="rules">
+  <li><div><strong>永不掠夺。</strong>任何玩法都不能让一个玩家拿走另一个玩家的星、资源、建筑或创作。赛季里的竞争只体现在“谁先观测到、谁先抵达”。<div class="src">来源：你的要求</div></div></li>
+  <li><div><strong>恒星永远不用真钱卖。</strong>认领一颗星只能靠游戏内探索与殖民；付费的“星辰赠礼”卖的是证书与呈现，不是星本身。<div class="src">来源：企划书 §15</div></div></li>
+  <li><div><strong>稀有材料只来自赛季活动。</strong>不可购买、不可用真钱换取，也不可在玩家之间交易。<div class="src">来源：你的要求</div></div></li>
+  <li><div><strong>其余一切都能靠经营获得。</strong>任何能用钱买到的便利，免费玩家都有一条可达的游戏内路径。<div class="src">来源：你的要求</div></div></li>
+  <li><div><strong>付费最多只能加速，且有上限。</strong>金主不能让免费玩家失去乐趣。量化目标见 §5.4。<div class="src">来源：你的要求</div></div></li>
+  <li><div><strong>硬核科普不打折。</strong>赛季去往的目的地必须用真实观测数据呈现；为“突破空间界限”引入的时空通道明确标注为游戏虚构。<div class="src">来源：你的要求（黑洞/长距离通道可以不基于现有数据）</div></div></li>
+  <li><div><strong>不抽卡、不做真钱交易、不发代币或 NFT。</strong><div class="src">来源：企划书 §15</div></div></li>
+</ol>
+
+<h2><span class="no">2</span>需要你拍板的决定</h2>
+<p>企划书和你后来的要求在两处不完全一致，另有一处需要你定边界。</p>
+
+<div class="decision">
+  <h3>决定一：付费能不能加速进程？</h3>
+  <div class="q">企划书写“第一年不卖加速建造的数值道具”；你后来说“可以消费加速进程”。</div>
+  <div class="opt"><div class="k">A</div><div><span class="t">完全不卖加速</span><p>最公平、最好宣传，但收入只剩外观和订阅，前期可能撑不起服务器成本。</p></div></div>
+  <div class="opt rec"><div class="k">B</div><div><span class="t">有封顶的“时间加速”</span><span class="pill rec">推荐</span><p>加速只作用于“等待”（建造、研究、航行），不产出任何资源。每位玩家每月最多加速固定时长，免费玩家也会通过每日上线和成就获得一部分同类加速；付费只是把这个月度额度补满。结果是付费满额玩家最多领先同样活跃的免费玩家约 25%，而且领先幅度不会随充值继续扩大。</p></div></div>
+  <div class="opt"><div class="k">C</div><div><span class="t">不封顶的加速</span><span class="pill no">不建议</span><p>收入上限最高，但正是你要避免的“金主碾压”。</p></div></div>
+</div>
+
+<div class="decision">
+  <h3>决定二：赛季放在哪里？</h3>
+  <div class="q">企划书设想独立赛季服（固定 6 周、只发外观）；你描述的是“突破空间界限去获取特殊材料”。</div>
+  <div class="opt"><div class="k">A</div><div><span class="t">独立赛季服</span><p>和主服完全隔离，平衡最简单；但玩家要离开自己的领地另起炉灶，和“经营自己的星”这个核心体验割裂。</p></div></div>
+  <div class="opt rec"><div class="k">B</div><div><span class="t">主服内的限时赛季远征</span><span class="pill rec">推荐</span><p>不清档、不开新服。赛季期间主服打开一条临时通道，玩家从自己的领地出发参与，带回的材料直接用在自己的星上。最符合你的描述。</p></div></div>
+  <div class="opt"><div class="k">C</div><div><span class="t">B 为主，后期再加可选竞速服</span><p>先做 B，等玩家多了再开竞速服满足竞技需求，奖励仍只发外观。</p></div></div>
+</div>
+
+<div class="decision">
+  <h3>决定三：赛季材料能做什么？</h3>
+  <div class="q">这条决定了赛季会不会变成“不参加就落后”的数值竞赛。</div>
+  <div class="opt"><div class="k">A</div><div><span class="t">只做外观和创作素材</span><p>最安全；但材料“特殊”的感觉弱一些。</p></div></div>
+  <div class="opt rec"><div class="k">B</div><div><span class="t">外观、创作素材，加上“奇观建筑”</span><span class="pill rec">推荐</span><p>奇观是全服望远镜都看得到的地标（例如用星际尘埃建的纪念碑、发光的地面巨字颜料），附带少量不叠加的便利，比如观测队列 +1。同一种便利拥有多座奇观也只生效一次，所以永远不会变成产量差距。</p></div></div>
+  <div class="opt"><div class="k">C</div><div><span class="t">材料可以提升资源产量</span><span class="pill no">不建议</span><p>会让赛季成为必须参加的数值竞赛，也会让没赶上赛季的新玩家永久落后。</p></div></div>
+</div>
+
+<h2><span class="no">3</span>资源分层</h2>
+<p>每一层东西从哪里来、能不能花钱买、能不能送人，一张表说清楚。</p>
+<div class="tbl"><table>
+  <thead><tr><th>层级</th><th>例子</th><th>怎么获得</th><th>能否付费</th><th>能否赠送</th></tr></thead>
+  <tbody>
+    <tr><td>基础资源</td><td>能量、金属、挥发物、人口</td><td>领地经营</td><td class="n">否</td><td>否（防小号输送）</td></tr>
+    <tr><td>科技与建筑</td><td>望远镜、聚变推进、船坞</td><td>研究与建造</td><td class="n">否（只能按决定一加速等待）</td><td>否</td></tr>
+    <tr><td>创作空间</td><td>地点、画廊、地面巨字、秘密基地</td><td>领主资历随时间解锁</td><td class="n">否</td><td>随恒星一起赠送</td></tr>
+    <tr><td>赛季材料</td><td>星际尘埃、星团物质、遗迹重元素</td><td><strong>只在赛季活动</strong></td><td class="n">否</td><td>只在共同领主之间共享</td></tr>
+    <tr><td>外观</td><td>星系配色、舰船涂装、领主徽章、建筑皮肤</td><td>购买，或赛季排名与成就</td><td class="y">是</td><td>可作为礼物购买给他人</td></tr>
+    <tr><td>便利</td><td>队列 +1、图库扩容、观测历史回放</td><td>订阅，或长期成就</td><td class="y">是</td><td>否</td></tr>
+  </tbody>
+</table></div>
+
+<h2><span class="no">4</span>赛季怎么运转</h2>
+
+<h3>4.1 节奏</h3>
+<p>每季 10 周（现实时间）：1 周预告、6 周远征窗口、1 周结算、2 周休整。主服按“现实 1 小时 = 游戏 1 年”计时，所以一个远征窗口在游戏里约等于 1,000 年。</p>
+<div class="timeline" aria-label="赛季 10 周时间轴">
+  <span class="pre">1</span><span class="on">2</span><span class="on">3</span><span class="on">4</span><span class="on">5</span><span class="on">6</span><span class="on">7</span><span class="end">8</span><span>9</span><span>10</span>
+</div>
+<div class="legend"><span><i style="background:color-mix(in srgb, var(--accent) 25%, var(--surface))"></i>预告：写入天象日历</span><span><i style="background:var(--accent)"></i>远征窗口</span><span><i style="background:var(--star)"></i>结算与颁奖</span><span><i style="background:var(--tint)"></i>休整</span></div>
+
+<h3>4.2 “突破空间界限”的设定</h3>
+<p>主服严格遵守光速：观测、通信、航行都要等。赛季期间，一处会在开幕前公布位置的<strong>临时时空通道</strong><span class="pill virt">游戏虚构</span>短暂连接已知星域边界内的一个点和一处数百至数千光年外的真实天体。</p>
+<ul>
+  <li>通道本身是虚构的，游戏里明确标注，沿用你给黑洞定的规则：可以不基于现有数据，用来打通长距离旅行。</li>
+  <li>通道另一头的目的地必须是真实天体，用真实观测数据渲染：恒星位置来自 Gaia，图像来自已授权的公开影像。</li>
+  <li>每季通道入口的位置轮换，覆盖不同方向，避免光速规则让某一片区域的玩家永远占优。</li>
+</ul>
+
+<h3>4.3 前三季主题</h3>
+
+<div class="season">
+  <div class="head"><span class="name">第一季 · 星际访客</span><span class="fact">原型：1I/ʻOumuamua（2017）、2I/Borisov（2019）、3I/ATLAS（2025）</span></div>
+  <dl>
+    <dt>剧情</dt><dd>一颗来自其他恒星系的天体穿过已知星域。和真实的三位星际访客一样，它只经过一次，速度太快，追不上就再也没有机会。</dd>
+    <dt>玩法</dt><dd>先观测确定轨道（多人观测数据合并后精度更高），再派探测器拦截。离轨道近的领主有时间优势，所以轨道每季都会选在不同方向。</dd>
+    <dt>材料</dt><dd>星际尘埃：来自另一颗恒星形成区的物质。</dd>
+    <dt>标注</dt><dd>访客天体本身是游戏生成的<span class="pill virt">游戏虚构</span>，它的轨道速度、成分和真实星际天体同一量级。</dd>
+  </dl>
+</div>
+
+<div class="season">
+  <div class="head"><span class="name">第二季 · 昴星团远征</span><span class="fact">昴星团 M45：距离约 444 光年，年龄约 1 亿年，Gaia 确认的成员星上千颗</span></div>
+  <dl>
+    <dt>剧情</dt><dd>通道通往夜空里最有名的年轻星团，中国古称“昴宿”。</dd>
+    <dt>玩法</dt><dd>合作测绘星团成员。全服共同目标是测完所有 Gaia 成员星，达成后每位参与者都拿到完整星团星图。</dd>
+    <dt>材料</dt><dd>星团物质：用于“蓝白光”外观和奇观建筑。</dd>
+  </dl>
+</div>
+
+<div class="season">
+  <div class="head"><span class="name">第三季 · 天关客星</span><span class="fact">蟹状星云 M1：距离约 6,500 光年，公元 1054 年超新星爆发的遗迹，宋代史书记为“天关客星”</span></div>
+  <dl>
+    <dt>剧情</dt><dd>通道通往中国古人亲眼见过、并留下记录的那次超新星爆发的遗迹，中心是一颗每秒自转约 30 次的脉冲星。</dd>
+    <dt>玩法</dt><dd>在辐射环境下架设观测站，读取脉冲星信号。可以借这一季讲清楚脉冲星计时和重元素是怎么来的。</dd>
+    <dt>材料</dt><dd>遗迹重元素：用于奇观建筑。</dd>
+  </dl>
+</div>
+
+<h3>4.4 怎么防止金主碾压</h3>
+<ul>
+  <li><strong>贡献只来自时间和行动</strong>：观测、探测、合作项目。消耗的是基础资源和游戏时间，付费买不到贡献。</li>
+  <li><strong>材料按参与档位发放</strong>，不随排名线性增长：参与即得基础档，达到活跃档后封顶。排第一和刚到封顶线拿到的材料一样多。</li>
+  <li><strong>排名只发外观</strong>：称号、徽章、地面巨字的特殊颜料颜色，以及“第一位抵达者”的永久署名。</li>
+  <li><strong>全服共同目标</strong>：达成后所有参与者都得额外奖励，鼓励合作而不是互相压制。</li>
+  <li><strong>新玩家照样能参与</strong>：14 天新手期内的玩家也能拿到基础档，赛季不会把新人挡在门外。</li>
+  <li><strong>错过一季不吃亏</strong>：材料只影响外观和不叠加的便利，错过一季没有数值损失；奇观的外观图鉴会在后续赛季复刻。</li>
+</ul>
+
+<h2><span class="no">5</span>付费设计</h2>
+
+<h3>5.1 付费点</h3>
+<div class="tbl"><table>
+  <thead><tr><th>付费点</th><th>内容</th><th>影响平衡吗</th><th>优先级</th></tr></thead>
+  <tbody>
+    <tr><td>星辰赠礼</td><td>为不玩游戏的人准备一颗真实恒星的证书、星图和夜空定位，对方进入游戏后按正常新手规则认领。<strong>卖的是呈现，不是恒星。</strong></td><td class="y">不影响</td><td>高，最有传播性</td></tr>
+    <tr><td>外观</td><td>星系配色、舰船涂装、领主徽章、地点建筑皮肤、地面巨字字体</td><td class="y">不影响</td><td>高</td></tr>
+    <tr><td>领航者订阅</td><td>建造队列 +1、图库从 60 张扩到 200 张、观测历史回放、私人笔记扩容</td><td>轻微（便利性）</td><td>中</td></tr>
+    <tr><td>时间加速（看决定一）</td><td>只缩短等待，每月有总量上限</td><td>有上限</td><td>中</td></tr>
+    <tr><td>实体周边</td><td>印有自家恒星真实星图的海报、夜光贴纸</td><td class="y">不影响</td><td>后期</td></tr>
+  </tbody>
+</table></div>
+
+<h3>5.2 明确不做</h3>
+<ul>
+  <li>卖恒星、卖基础资源、卖赛季材料</li>
+  <li>抽卡、随机开箱</li>
+  <li>真钱交易、提现、代币、NFT</li>
+  <li>付费买排名或贡献</li>
+</ul>
+
+<h3>5.3 定价建议（海外先行，美元）</h3>
+<div class="tbl"><table>
+  <thead><tr><th>项目</th><th>价格</th><th>说明</th></tr></thead>
+  <tbody>
+    <tr><td>领航者订阅</td><td class="num">$3.99 / 月</td><td>便利，可随时取消</td></tr>
+    <tr><td>外观单品</td><td class="num">$0.99 – $4.99</td><td>按制作成本分档</td></tr>
+    <tr><td>星辰赠礼</td><td class="num">$4.99</td><td>含高清证书与星图</td></tr>
+    <tr><td>时间加速（若采用）</td><td class="num">月度上限约 $10</td><td>补满当月额度后不能再买</td></tr>
+  </tbody>
+</table></div>
+<p class="note">按这个结构，一位“什么都买满”的玩家每月花费约 $20。这是刻意压低的天花板：游戏主要靠更多人小额付费，而不是少数人大额付费。</p>
+
+<h3>5.4 上线后要盯的公平指标</h3>
+<ul>
+  <li><strong>进度比</strong>：付费满额玩家对同等活跃免费玩家的经营进度比，<span class="num">≤ 1.25</span>。</li>
+  <li><strong>赛季材料比</strong>：付费与免费玩家人均赛季材料之比，必须是 <span class="num">1.0</span>（付费对赛季没有任何作用）。</li>
+  <li><strong>留存差</strong>：免费玩家 30 日留存不应明显低于付费玩家，差得多说明付费点在制造压力。</li>
+</ul>
+
+<h2><span class="no">6</span>合规</h2>
+<ul>
+  <li><strong>版号</strong>：面向中国大陆的付费网络游戏需要版号，个人很难取得。建议付费功能先面向海外（独立网页、Steam），国内先提供免费不内购版本。</li>
+  <li><strong>未成年人</strong>：如果面向国内，需要接入实名认证和防沉迷。</li>
+  <li><strong>宣传口径</strong>：明确是“游戏内认领”，不暗示现实中拥有恒星或命名权；国际天文学联合会不承认商业命名。</li>
+  <li><strong>数据署名</strong>：HYG（CC BY-SA 4.0）、Gaia DR3（CC BY-SA 3.0 IGO）、NASA/JPL、USGS、Solar System Scope（CC BY 4.0）都已写入致谢页。上线前请律师复核一遍。</li>
+  <li><strong>支付</strong>：海外可用 Paddle 或 Stripe 这类代收平台，它们会代缴各国销售税。需要以你的名义开通商户账号，这一步只能由你来做。</li>
+</ul>
+
+<h2><span class="no">7</span>开发顺序</h2>
+<div class="tbl"><table>
+  <thead><tr><th>阶段</th><th>内容</th><th>需要你做什么</th></tr></thead>
+  <tbody>
+    <tr><td>P1 赛季框架</td><td>赛季表、档位与贡献结算、材料库存、通道入口与光速规则、天象日历预告</td><td>拍板第 2 节的三个决定</td></tr>
+    <tr><td>P2 第一季</td><td>星际访客：轨道观测合并、拦截任务、排名外观、奇观建筑</td><td>确认主题</td></tr>
+    <tr><td>P3 外观与订阅</td><td>外观系统和订阅权益；先只用赛季和成就解锁，不接支付</td><td>无</td></tr>
+    <tr><td>P4 支付</td><td>接入支付平台、订单与退款、发票</td><td>开通商户账号</td></tr>
+  </tbody>
+</table></div>
+
+<h2><span class="no">8</span>待你确认的问题</h2>
+<ol class="qs">
+  <li>第 2 节三个决定各选哪一项？</li>
+  <li>赛季长度 10 周可以吗？要不要更短（比如 6 周）？</li>
+  <li>第一季用“星际访客”可以吗？</li>
+  <li>付费功能先面向海外、国内先免费，这个方向可以吗？</li>
+  <li>领航者订阅里的“建造队列 +1”算不算你能接受的便利？还是只保留存储类权益（图库、笔记、回放）？</li>
+</ol>
+
+<footer>星穹志 · 赛季与付费设计 v0.1 · 本稿未经法律审阅；合规部分仅供决策参考。</footer>
+</div>

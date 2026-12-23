@@ -1,0 +1,22 @@
+# 编译产物
+server/target/
+
+# 本地运行：密码、数据库、日志、jar
+run-local/*
+!run-local/start.sh
+*.env
+.env*
+*.mv.db
+*.trace.db
+*.log
+
+# 可重新下载的原始数据（下载方法见 README.md）；恒星编号和星座边界表保留
+data-raw/*
+!data-raw/gaia_ids.json
+!data-raw/aliases.json
+!data-raw/constellation_bounds_VI42.dat
+
+__pycache__/
+.DS_Store
+.idea/
+.vscode/
