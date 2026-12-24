@@ -1,102 +1,9 @@
 // Materials and models for the system / planet views.
 import * as THREE from 'three';
 import { blackbody, rng, SOLAR } from './astro.js';
+import { NOISE, CELLS } from './noise.js';
+export { makeStar } from './starlook.js';
 
-// 3D simplex noise (Ashima Arts / Stefan Gustavson, MIT) + fbm
-const NOISE = `
-vec3 mod289(vec3 x){return x-floor(x*(1.0/289.0))*289.0;}
-vec4 mod289(vec4 x){return x-floor(x*(1.0/289.0))*289.0;}
-vec4 permute(vec4 x){return mod289(((x*34.0)+1.0)*x);}
-vec4 taylorInvSqrt(vec4 r){return 1.79284291400159-0.85373472095314*r;}
-float snoise(vec3 v){
-  const vec2 C=vec2(1.0/6.0,1.0/3.0); const vec4 D=vec4(0.0,0.5,1.0,2.0);
-  vec3 i=floor(v+dot(v,C.yyy)); vec3 x0=v-i+dot(i,C.xxx);
-  vec3 g=step(x0.yzx,x0.xyz); vec3 l=1.0-g; vec3 i1=min(g.xyz,l.zxy); vec3 i2=max(g.xyz,l.zxy);
-  vec3 x1=x0-i1+C.xxx; vec3 x2=x0-i2+C.yyy; vec3 x3=x0-D.yyy;
-  i=mod289(i);
-  vec4 p=permute(permute(permute(i.z+vec4(0.0,i1.z,i2.z,1.0))+i.y+vec4(0.0,i1.y,i2.y,1.0))+i.x+vec4(0.0,i1.x,i2.x,1.0));
-  float n_=0.142857142857; vec3 ns=n_*D.wyz-D.xzx;
-  vec4 j=p-49.0*floor(p*ns.z*ns.z); vec4 x_=floor(j*ns.z); vec4 y_=floor(j-7.0*x_);
-  vec4 x=x_*ns.x+ns.yyyy; vec4 y=y_*ns.x+ns.yyyy; vec4 h=1.0-abs(x)-abs(y);
-  vec4 b0=vec4(x.xy,y.xy); vec4 b1=vec4(x.zw,y.zw);
-  vec4 s0=floor(b0)*2.0+1.0; vec4 s1=floor(b1)*2.0+1.0; vec4 sh=-step(h,vec4(0.0));
-  vec4 a0=b0.xzyw+s0.xzyw*sh.xxyy; vec4 a1=b1.xzyw+s1.xzyw*sh.zzww;
-  vec3 p0=vec3(a0.xy,h.x); vec3 p1=vec3(a0.zw,h.y); vec3 p2=vec3(a1.xy,h.z); vec3 p3=vec3(a1.zw,h.w);
-  vec4 norm=taylorInvSqrt(vec4(dot(p0,p0),dot(p1,p1),dot(p2,p2),dot(p3,p3)));
-  p0*=norm.x;p1*=norm.y;p2*=norm.z;p3*=norm.w;
-  vec4 m=max(0.6-vec4(dot(x0,x0),dot(x1,x1),dot(x2,x2),dot(x3,x3)),0.0); m=m*m;
-  return 42.0*dot(m*m,vec4(dot(p0,x0),dot(p1,x1),dot(p2,x2),dot(p3,x3)));
-}
-float fbm(vec3 p, int oct){ float a=0.5, s=0.0; for(int i=0;i<7;i++){ if(i>=oct) break; s+=a*snoise(p); p*=2.03; a*=0.5; } return s; }
-`;
-
-// ---------------------------------------------------------------- star
-const STAR_VS = `#include <common>
-#include <logdepthbuf_pars_vertex>
-varying vec3 vN; varying vec3 vP; varying vec3 vV;
-void main(){ vN=normalize(normalMatrix*normal); vP=position; vec4 mv=modelViewMatrix*vec4(position,1.0); vV=normalize(-mv.xyz); gl_Position=projectionMatrix*mv; 
-#include <logdepthbuf_vertex>
-}`;
-const STAR_FS = `#include <logdepthbuf_pars_fragment>
-${NOISE}
-uniform vec3 uColor; uniform float uTime; uniform float uGran; uniform float uSpots; uniform float uFlare; uniform float uSeed; uniform float uConv;
-varying vec3 vN; varying vec3 vP; varying vec3 vV;
-void main(){
-  #include <logdepthbuf_fragment>
-
-  vec3 p=normalize(vP);
-  float mu=clamp(dot(normalize(vN),normalize(vV)),0.0,1.0);
-  // quadratic limb darkening (solar-like coefficients u1=0.47, u2=0.23)
-  float limb=1.0-0.47*(1.0-mu)-0.23*(1.0-mu)*(1.0-mu);
-  // granulation: bright convective cells separated by dark intergranular lanes
-  float cell=1.0-abs(snoise(p*uGran+vec3(uSeed,uTime*0.03,0.0)));
-  float cell2=1.0-abs(snoise(p*uGran*2.1+vec3(uTime*0.05)));
-  float gran=(pow(cell,3.0)*0.7+pow(cell2,3.0)*0.3)-0.35;
-  float bright=1.0+gran*0.16*uConv;
-  // starspots: confined to active-latitude belts, dark umbra + grey penumbra
-  float lat=abs(p.y);
-  float belt=smoothstep(0.05,0.15,lat)*(1.0-smoothstep(0.45,0.6,lat));
-  float n=snoise(p*4.5+vec3(uSeed*1.7,0.0,uTime*0.003));
-  float thr=0.82-uSpots*0.12;
-  float pen=smoothstep(thr,thr+0.05,n)*belt*step(0.01,uSpots);
-  float umb=smoothstep(thr+0.06,thr+0.1,n)*belt*step(0.01,uSpots);
-  bright*=1.0-pen*0.3-umb*0.45;
-  float fl=uFlare*smoothstep(0.85,0.97,snoise(p*3.0+vec3(uSeed,0.0,uTime*0.05)));
-  // hotter, whiter centre; redder, darker limb
-  vec3 hue=mix(uColor*vec3(1.0,0.78,0.6),mix(uColor,vec3(1.0),0.28),mu);
-  vec3 col=hue*bright*limb*1.45+vec3(fl*2.0);
-  gl_FragColor=vec4(col,1.0);
-}`;
-
-export function makeStar(teff, opts = {}) {
-  const c = blackbody(teff);
-  const radiative = teff > 7500;          // no surface convection zone → granulation not visible
-  const white = opts.whiteDwarf;
-  const mat = new THREE.ShaderMaterial({
-    vertexShader: STAR_VS, fragmentShader: STAR_FS,
-    uniforms: {
-      uColor: { value: new THREE.Color(c[0], c[1], c[2]) }, uTime: { value: 0 },
-      uGran: { value: opts.big ? 70 : 45 }, uConv: { value: white || radiative ? 0.15 : 1 },
-      uSpots: { value: white || teff > 7500 ? 0 : teff < 4000 ? 1 : teff < 5300 ? 0.6 : 0.35 },
-      uFlare: { value: 0 }, uSeed: { value: (opts.seed || 1) % 97 },
-    },
-  });
-  const mesh = new THREE.Mesh(new THREE.SphereGeometry(1, 64, 48), mat);
-  const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), color: new THREE.Color(c[0], c[1], c[2]), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }));
-  glow.scale.setScalar(4.2);
-  glow.material.opacity = 0.75;
-  mesh.add(glow);
-  mesh.userData.flareStar = teff < 3900 && !white;
-  mesh.userData.update = (t) => {
-    mat.uniforms.uTime.value = t;
-    if (mesh.userData.flareStar) {
-      // M dwarfs flare stochastically (e.g. Proxima Centauri); short bright events
-      const ph = (t * 0.13 + (opts.seed || 0)) % 9;
-      mat.uniforms.uFlare.value = ph < 0.6 ? Math.sin(ph / 0.6 * Math.PI) : 0;
-    }
-  };
-  return mesh;
-}
 
 let _glow;
 export function glowTexture() {
@@ -114,8 +21,8 @@ export function glowTexture() {
 // ---------------------------------------------------------------- planets
 const PL_VS = `#include <common>
 #include <logdepthbuf_pars_vertex>
-varying vec3 vN; varying vec3 vP; varying vec3 vW; varying vec2 vUv;
-void main(){ vUv=uv; vP=position; vN=normalize(mat3(modelMatrix)*normal); vec4 w=modelMatrix*vec4(position,1.0); vW=w.xyz; gl_Position=projectionMatrix*viewMatrix*w; 
+varying vec3 vN; varying vec3 vP; varying vec3 vW; varying vec2 vUv; varying mat3 vM;
+void main(){ vUv=uv; vP=position; vM=mat3(modelMatrix)/length(modelMatrix[0].xyz); vN=normalize(mat3(modelMatrix)*normal); vec4 w=modelMatrix*vec4(position,1.0); vW=w.xyz; gl_Position=projectionMatrix*viewMatrix*w; 
 #include <logdepthbuf_vertex>
 }`;
 
@@ -150,54 +57,106 @@ export function shadowUniforms() {
 const PL_FS = `#include <logdepthbuf_pars_fragment>
 ${SHADOW}
 ${NOISE}
+${CELLS}
 uniform int uKind; uniform float uSeed; uniform vec3 uA; uniform vec3 uB; uniform vec3 uC; uniform vec3 uD;
-uniform float uSea; uniform float uDetail; uniform vec3 uLight; uniform float uTime; uniform float uBands; uniform float uMuted;
-varying vec3 vN; varying vec3 vP; varying vec3 vW; varying vec2 vUv;
+uniform float uSea; uniform float uDetail; uniform vec3 uLight; uniform float uTime; uniform float uBands; uniform float uHeat; uniform vec3 uGlow;
+uniform vec4 uStorm[4]; uniform float uTurb;
+varying vec3 vN; varying vec3 vP; varying vec3 vW; varying vec2 vUv; varying mat3 vM;
+float lodAt(float f,float fw){ return 1.0-smoothstep(0.3,0.7,f*fw); }
+// impact craters at one scale: x height (bowl, raised rim, ejecta), y brightness of young rays
+vec2 craters(vec3 p,float f,float amount){
+  vec3 x=p*f, i=floor(x), q=x-i; float h=0.0, ray=0.0;
+  for(int a=-1;a<=1;a++) for(int b=-1;b<=1;b++) for(int c=-1;c<=1;c++){
+    vec3 g=vec3(float(a),float(b),float(c)), r=hash33(i+g+vec3(400.0)); if(r.x>amount) continue;
+    vec3 v=g+0.15+0.7*vec3(r.y,r.z,fract(r.y*7.3+r.z*3.1))-q; float R=0.14+0.36*fract(r.x*37.0)*fract(r.z*11.0), d=length(v)/R; if(d>2.6) continue;
+    float bowl=d<1.0?mix(-1.0,0.32,smoothstep(0.35,1.0,d))+0.35*exp(-d*d*30.0)*step(0.3,R):0.32*exp(-(d-1.0)*3.2);
+    h+=bowl*R; if(fract(r.y*13.0)>0.86) ray+=exp(-(d-1.0)*1.3)*step(1.0,d)*(0.5+0.5*snoise(normalize(v)*7.0+r*9.0));
+  }
+  return vec2(h/f,ray);
+}
+// voronoi crack distance
+float crack(vec3 x){ vec2 c=cells(x,0.0); return c.y-c.x; }
 void main(){
   #include <logdepthbuf_fragment>
-
-  vec3 p=normalize(vP);
-  vec3 sp=p*1.6+vec3(uSeed);
-  int oct=int(mix(2.0,7.0,uDetail));
-  vec3 col; float emit=0.0;
-  if(uKind==0){ // barren / airless rock: impact-cratered regolith
-    float n=fbm(sp*2.0,oct); float cr=smoothstep(0.55,0.75,abs(snoise(sp*5.0)))*uDetail;
-    col=mix(uA,uB,n*0.5+0.5); col=mix(col,uC,cr*0.35);
-    col=mix(col,vec3(dot(col,vec3(0.33))),uMuted*0.6);
-  } else if(uKind==1){ // lava world: dark basalt crust, molten cracks glowing (dayside hotter)
-    float n=fbm(sp*2.5,oct); float cracks=1.0-smoothstep(0.0,0.06,abs(snoise(sp*4.0)));
-    col=mix(uA,uB,n*0.5+0.5); emit=cracks*0.9+smoothstep(0.3,0.7,n)*0.3;
-  } else if(uKind==2){ // terran (generated only): oceans, continents, polar ice
-    float h=fbm(sp*1.4,oct); float lat=abs(p.y);
-    if(h<uSea){ col=mix(uA*0.6,uA,smoothstep(uSea-0.4,uSea,h)); }
-    else { float m=fbm(sp*4.0+3.0,oct); col=mix(uB,uC,smoothstep(-0.2,0.4,m)); col=mix(col,vec3(0.55,0.5,0.45),smoothstep(0.35,0.6,h)); }
-    col=mix(col,vec3(0.93),smoothstep(0.78,0.86,lat+h*0.1));
-  } else if(uKind==3){ // gas giant: zonal bands (differential rotation) + turbulence
-    float t=fbm(vec3(p.x*3.0,p.y*8.0,p.z*3.0)+vec3(uSeed),oct)*0.035;
-    float b=sin((p.y+t)*uBands*3.1416)*0.5+0.5;
-    float storm=smoothstep(0.75,0.95,snoise(sp*1.2))*uDetail;
-    col=mix(uA,uB,b); col=mix(col,uC,smoothstep(0.6,1.0,fbm(vec3(p.x*6.0,p.y*20.0,p.z*6.0),oct)*0.5+0.5)*0.4);
-    col=mix(col,uD,storm*0.6);
-  } else if(uKind==4){ // ice giant: methane-absorbed blue, faint banding
-    float b=sin((p.y+fbm(sp,oct)*0.05)*6.0)*0.5+0.5;
-    col=mix(uA,uB,b*0.35);
-  } else if(uKind==5){ // icy body: water/nitrogen ice, cracked
-    float n=fbm(sp*2.0,oct); float lines=1.0-smoothstep(0.0,0.03,abs(snoise(sp*3.0)));
-    col=mix(uA,uB,n*0.5+0.5); col=mix(col,uC,lines*0.5*uDetail);
-  } else if(uKind==6){ // venusian: thick sulfuric/CO2 cloud deck
-    float n=fbm(vec3(p.x*1.5,p.y*3.0,p.z*1.5)+vec3(uSeed+uTime*0.01),oct);
-    col=mix(uA,uB,n*0.5+0.5);
-  } else if(uKind==7){ // hazy (Titan-like photochemical haze)
-    float n=fbm(sp*0.8,max(oct-2,1));
-    col=mix(uA,uB,n*0.3+0.5);
-  } else { // arid: oxidised dust, dark basalt plains, thin caps
-    float n=fbm(sp*2.0,oct); float lat=abs(p.y);
-    col=mix(uA,uB,smoothstep(-0.3,0.4,n)); col=mix(col,uC,smoothstep(0.5,0.7,fbm(sp*6.0,oct))*0.3);
-    col=mix(col,vec3(0.9),smoothstep(0.86,0.93,lat));
+  vec3 p=normalize(vP), sp=p*1.6+vec3(uSeed), L=normalize(uLight), N=normalize(vN);
+  float fw=length(fwidth(p)); int oct=int(mix(2.0,7.0,uDetail));
+  float d0=dot(N,L);                                            // height of the star above this place (sine)
+  vec3 col=vec3(0.5), emit=vec3(0.0); float h=0.0, bump=0.0, soft=0.05, gloss=0.0;
+  if(uKind==0||uKind==5){                                       // airless rock; ice shell
+    bool ice=uKind==5;
+    float base=fbm(sp*1.3,oct), fine=fbm(sp*7.0,oct);
+    vec2 c1=craters(p+uSeed,ice?3.0:2.6,ice?0.35:0.75), c2=craters(p+uSeed+3.0,7.5,ice?0.3:0.8), c3=craters(p+uSeed+7.0,21.0,ice?0.25:0.85), c4=vec2(0.0);
+    if(lodAt(60.0,fw)>0.0) c4=craters(p+uSeed+11.0,60.0,0.85)*lodAt(60.0,fw);
+    float mare=smoothstep(0.05,0.35,base+0.1*fine)*(ice?0.0:1.0);        // smooth dark lava plains drown the old craters
+    h=(c1.x+c2.x+c3.x*lodAt(21.0,fw)+c4.x)*(1.0-0.75*mare)+0.018*base+0.0035*fine; bump=1.0;
+    col=mix(uA,uB,clamp(0.5+0.75*fbm(sp*2.6+4.0,oct),0.0,1.0)); col=mix(col,uB*0.55,mare*0.75);
+    col+=0.16*(c1.y+c2.y)*(1.0-0.5*mare); col*=0.92+0.35*fine+9.0*min(0.0,c1.x+c2.x);
+    if(ice){ float l1=crack(sp*2.1+0.3*fbm(sp*2.0,3)), l2=abs(snoise(sp*2.4+0.4*fbm(sp*3.0,3)));
+      float lines=(1.0-smoothstep(0.0,0.035,l1))*0.7+(1.0-smoothstep(0.0,0.03,l2)); col=mix(col,uC,clamp(lines,0.0,1.0)*0.75); h-=0.004*clamp(lines,0.0,1.0); gloss=0.25; }
+  } else if(uKind==1){                                          // lava world, one side always facing the star
+    float sub=clamp(d0,0.0,1.0), melt=smoothstep(mix(1.05,0.35,uHeat),mix(1.3,0.75,uHeat),sub+0.12*fbm(sp*2.0,4));
+    float n=fbm(sp*2.4,oct), k=crack(sp*(3.2)+0.35*vec3(n,fbm(sp*2.4+5.0,4),0.0)), k2=crack(sp*11.0+n);
+    float fis=(1.0-smoothstep(0.0,0.05+0.05*uHeat,k))+0.55*(1.0-smoothstep(0.0,0.07,k2))*smoothstep(-0.1,0.35,n);
+    h=0.02*n+0.012*smoothstep(0.0,0.2,k)+0.004*fbm(sp*14.0,4); bump=1.0-melt;
+    col=mix(uA,uB,clamp(0.5+0.8*n,0.0,1.0));
+    float plate=crack(sp*5.0+0.4*n+uTime*0.002);                // magma ocean: thin dark rafts drifting on the melt
+    vec3 sea=mix(vec3(1.0,0.72,0.26),vec3(0.75,0.13,0.03),smoothstep(0.02,0.32,plate)*(0.75+0.25*snoise(sp*9.0)));
+    float day=smoothstep(-0.5,0.7,d0);
+    emit=vec3(1.0,0.36,0.07)*fis*(0.2+1.0*day)*(0.45+0.8*uHeat); emit=mix(emit,sea*1.05,melt); col*=1.0-melt;
+  } else if(uKind==2||uKind==9){                                // a temperate world as models draw it: 2 turning, 9 locked to its star
+    float land=fbm(sp*1.15+0.25*fbm(sp*2.3,4),oct), up=land-uSea, lat=abs(p.y);
+    float ocean=smoothstep(0.012,-0.012,up), shelf=smoothstep(-0.16,0.0,up);
+    vec3 water=mix(uA*0.45,uA*1.25,shelf), soil=mix(uB,uC,smoothstep(-0.25,0.3,fbm(sp*3.6+3.0,oct)));
+    col=mix(soil*(0.85+0.4*fbm(sp*10.0,4)),water,ocean); h=max(up,0.0)*0.05+0.006*fbm(sp*8.0,oct)*(1.0-ocean); bump=1.0-ocean; gloss=ocean*0.9;
+    float cold=uKind==9?smoothstep(0.62,0.22,d0+0.1*fbm(sp*3.0,4)):smoothstep(0.72,0.86,lat+0.12*land);
+    vec3 ice=vec3(0.84,0.9,0.96)*(0.85+0.18*fbm(sp*6.0,5)); float cr=1.0-smoothstep(0.0,0.04,crack(sp*4.0+land));
+    col=mix(col,ice-0.16*cr*vec3(1.0,0.75,0.5),cold); gloss*=1.0-cold; bump=mix(bump,0.6,cold);
+    vec3 cp=uKind==9?p:vec3(p.x*1.1,p.y*2.6,p.z*1.1);           // clouds: belts on a turning world, a storm bank under the star on a locked one
+    float cl=fbm(cp*2.2+uSeed*1.7+0.5*vec3(fbm(cp*2.0+uTime*0.003,4),fbm(cp*2.0+9.0,4),0.0),6)+(uKind==9?0.6*smoothstep(0.55,1.0,d0)-0.28:0.0);
+    float cloud=smoothstep(0.02,0.42,cl); col=mix(col,vec3(0.95),cloud*0.85); bump*=1.0-cloud; gloss*=1.0-cloud; soft=0.12;
+  } else if(uKind==3){                                          // gas giant: jets, sheared eddies, oval storms
+    vec3 q=p; float eye=0.0, ringS=0.0;
+    for(int k=0;k<4;k++){ float r=uStorm[k].w; if(r<=0.0) continue; vec3 c=uStorm[k].xyz; vec3 v=q-c; v.y*=1.9; float d=length(v)/r;
+      if(d<3.0&&dot(p,c)>0.0){ float an=2.6*exp(-d*d*0.9); vec3 x=q-c; vec3 e=cross(c,x); q=normalize(c+x*cos(an)+e*sin(an)); eye=max(eye,1.0-smoothstep(0.55,1.0,d)); ringS=max(ringS,exp(-pow((d-1.05)*4.0,2.0))); } }
+    vec3 w=vec3(q.x*1.6,q.y*5.0,q.z*1.6)+uSeed; float e1=fbm(w,4), e2=fbm(w*1.9+2.0*e1+7.0,oct), e3=fbm(vec3(q.x*5.0,q.y*22.0,q.z*5.0)+uSeed+1.6*e2,oct);
+    float y=q.y+uTurb*(0.055*e2+0.02*e3);
+    float zone=0.5+0.5*snoise(vec3(uSeed*1.3,y*uBands*0.42,2.0)), fine=0.5+0.5*snoise(vec3(uSeed*2.1,y*uBands*1.5,5.0)), hair=snoise(vec3(uSeed*3.0,y*uBands*5.0,8.0));
+    float t=clamp(zone*0.72+fine*0.3+hair*0.07-0.02,0.0,1.0); float edge=1.0-abs(2.0*t-1.0);
+    col=mix(uA,uB,smoothstep(0.22,0.78,t+0.16*e2*edge)); col=mix(col,uC,smoothstep(0.12,0.75,e3+0.35*edge-0.12)*0.42);
+    col*=0.93+0.16*e3; col=mix(col,uD,smoothstep(0.62,0.98,fine)*0.32);
+    col=mix(col,mix(uD,uC,0.25+0.5*e3),eye*0.85); col=mix(col,uC,ringS*0.4);
+    col=mix(col,mix(uA,uB,0.6)*0.8,smoothstep(0.72,0.98,abs(p.y))*0.7); soft=0.16;
+    if(uHeat>0.0){                                              // very hot: the wind carries the hottest spot east of noon; the night side glows on its own
+      vec3 east=normalize(cross(vec3(0.0,1.0,0.0),L)); float hs=dot(N,normalize(L+0.55*east)); float T=mix(0.32,1.0,smoothstep(-0.55,0.95,hs))+0.13*e2+0.08*(t-0.5);
+      emit=uGlow*pow(clamp(T,0.0,1.15),4.2)*uHeat*0.95; col*=mix(1.0,0.6,uHeat); }
+  } else if(uKind==4||uKind==7){                                // ice giant or sub-Neptune: haze over faint belts, a few bright methane clouds
+    vec3 w=vec3(p.x*1.3,p.y*4.5,p.z*1.3)+uSeed; float e1=fbm(w+0.7*fbm(w*1.4,3),oct); float y=p.y+0.03*e1;
+    float t=0.5+0.5*snoise(vec3(uSeed*1.7,y*uBands*0.4,1.0)), t2=0.5+0.5*snoise(vec3(uSeed,y*uBands*1.3,3.0));
+    col=mix(uA,uB,clamp(0.62*t+0.3*t2+0.22*e1,0.0,1.0)); col=mix(col,uC,smoothstep(0.35,0.95,abs(p.y))*0.28);
+    float st=fbm(vec3(p.x*3.0,p.y*26.0,p.z*3.0)+uSeed*2.0+0.8*e1,5), gate=smoothstep(0.12,0.4,snoise(vec3(p.x*1.4,p.y*3.0,p.z*1.4)+uSeed*3.0));
+    col=mix(col,uD,smoothstep(0.22,0.6,st)*gate*uTurb); soft=0.2;
+    if(uStorm[0].w>0.0){ vec3 v=p-uStorm[0].xyz; v.y*=2.0; float d=length(v)/uStorm[0].w; col=mix(col,uB*0.5,(1.0-smoothstep(0.5,1.0,d+0.2*e1))*0.6); col=mix(col,uD,exp(-pow((d-1.1)*4.0,2.0))*smoothstep(0.0,0.3,-v.y)*0.55); }
+    if(uHeat>0.0){ emit=uGlow*uHeat*(0.35+0.65*smoothstep(-0.6,0.9,d0))*(0.75+0.5*e1); }
+  } else if(uKind==6){                                          // unbroken cloud deck, swept into a sideways Y like Venus in ultraviolet
+    float lon=atan(p.z,p.x); vec3 w=vec3(p.x*1.5,p.y*3.2+0.9*abs(p.y)*cos(lon+uSeed),p.z*1.5)+uSeed; float n=fbm(w+0.8*fbm(w*1.6+uTime*0.004,4),oct), f=fbm(w*4.0+n,oct);
+    col=mix(uA,uB,clamp(0.5+0.95*n+0.22*f,0.0,1.0)); soft=0.2;
+  } else {                                                      // dry, thin air: dust plains, dark sand, canyons, frost at the poles
+    float n=fbm(sp*1.4+0.3*fbm(sp*2.7,4),oct), f=fbm(sp*8.0,oct), lat=abs(p.y); vec2 c1=craters(p+uSeed,4.0,0.6), c2=craters(p+uSeed+3.0,13.0,0.7);
+    float can=1.0-smoothstep(0.0,0.05,abs(snoise(sp*0.9+0.18*fbm(sp*3.0,4)))); can*=smoothstep(0.0,0.3,n+0.15);
+    h=0.022*n+0.004*f+(c1.x+c2.x*lodAt(13.0,fw))*0.6-0.011*can; bump=1.0;
+    col=mix(uB,uA,smoothstep(-0.28,0.22,n)); col=mix(col,uC,smoothstep(0.08,0.4,fbm(sp*3.0+11.0,oct))*0.55); col*=0.9+0.3*f-0.25*can;
+    col=mix(col,vec3(0.9,0.92,0.95),smoothstep(0.88,0.93,lat+0.05*n)); soft=0.08;
   }
-  float d=dot(normalize(vN),normalize(uLight));
-  float lit=smoothstep(-0.08,0.35,d)*(0.25+0.75*max(d,0.0));
-  vec3 outc=col*(0.025+lit*shadowFactor(vW))+vec3(1.0,0.35,0.08)*emit*(0.4+0.6*smoothstep(-0.2,0.5,d));
+  // relief from the height field (screen-space derivatives on the unit ball)
+  vec3 Nb=N;
+  if(bump>0.01){ vec3 dx=dFdx(p), dy=dFdy(p), r1=cross(dy,p), r2=cross(p,dx); float det=dot(dx,r1); vec3 g=sign(det)*(dFdx(h)*r1+dFdy(h)*r2);
+    vec3 m=normalize(abs(det)*p-g*bump*1.15*(1.0-smoothstep(0.018,0.06,fw))); Nb=normalize(mix(N,normalize(vM*m),0.9)); }
+  float d=dot(Nb,L), term=smoothstep(-soft,soft*2.2+0.05,d0);
+  float lit=term*(0.06+0.94*pow(max(d,0.0),0.8));
+  vec3 V=normalize(cameraPosition-vW); vec3 H=normalize(L+V);
+  float spec=gloss*pow(max(dot(N,H),0.0),70.0)*term;
+  float mu=max(dot(N,V),0.0); if(soft>0.1) lit*=0.62+0.38*pow(mu,0.55);          // gas and cloud fade at the edge
+  vec3 outc=col*(0.012+1.12*lit*shadowFactor(vW))+vec3(1.0,0.95,0.85)*spec*0.7+emit*(soft>0.1?0.55+0.45*mu:1.0);
   gl_FragColor=vec4(outc,1.0);
 }`;
 
@@ -224,7 +183,8 @@ const ATM_FS = `#include <logdepthbuf_pars_fragment>
 uniform vec3 uColor; uniform vec3 uLight; uniform float uStrength; varying vec3 vN; varying vec3 vW;
 void main(){
   #include <logdepthbuf_fragment>
- vec3 v=normalize(cameraPosition-vW); float rim=pow(1.0-abs(dot(normalize(vN),v)),2.5);
+ vec3 v=normalize(cameraPosition-vW); float c=abs(dot(normalize(vN),v)), high=clamp((sqrt(max(0.0,1.0-c*c))*1.06-1.0)/0.06,0.0,1.0);   // height of the line of sight above the ground
+  float rim=exp(-high*4.2)*(1.0-high)*0.9;
   float d=dot(normalize(vN),normalize(uLight)); float lit=smoothstep(-0.3,0.4,d);
   gl_FragColor=vec4(uColor,rim*lit*uStrength); }`;
 
@@ -243,33 +203,43 @@ const TEX = { mercury: '2k_mercury.jpg', venus: '2k_venus_atmosphere.jpg', earth
   jupiter: '2k_jupiter.jpg', saturn: '2k_saturn.jpg', uranus: '2k_uranus.jpg', neptune: '2k_neptune.jpg', moon: '2k_moon.jpg' };
 
 const V = (a) => new THREE.Vector3(a[0], a[1], a[2]);
+/** Colour of glowing matter at T kelvin, scaled so that 1000 K is a dull red and 2500 K a bright orange. */
+const glowOf = (T) => { const c = blackbody(T); return [c[0], Math.pow(c[1], 1.5) * 0.85, Math.pow(c[2], 2.2) * 0.8]; };
 /** Physically-motivated palettes. Only *within* these ranges does the seed add variety. */
 function palette(look, p, r) {
   const jitter = (c, k = 0.06) => c.map((x) => Math.max(0, Math.min(1, x + (r() - 0.5) * k)));
+  const pick = (list) => list[Math.floor(r() * list.length)];
+  const T = p.teq || 300, heat = Math.max(0, Math.min(1, (T - 900) / 1300));
+  const storms = (n, lo, hi) => Array.from({ length: n }, () => { const lat = (0.2 + r() * 0.75) * (r() < 0.5 ? -1 : 1), lon = r() * Math.PI * 2; return [Math.cos(lat) * Math.cos(lon), Math.sin(lat), Math.cos(lat) * Math.sin(lon), lo + r() * (hi - lo)]; });
   switch (look.kind) {
-    case 'lava': return { kind: 1, a: [0.08, 0.07, 0.07], b: [0.2, 0.17, 0.15], c: [0, 0, 0] };
-    case 'terran': return { kind: 2, a: jitter([0.05, 0.16, 0.38]), b: jitter([0.42, 0.38, 0.25]), c: jitter([0.18, 0.32, 0.14]), sea: 0.05 + r() * 0.15, atm: [0.35, 0.6, 1.0] };
+    case 'lava': return { kind: 1, a: jitter([0.09, 0.075, 0.07], 0.03), b: jitter([0.24, 0.2, 0.175], 0.05), heat: Math.max(0, Math.min(1, (T - 800) / 1100)), atm: T > 1500 ? [1, 0.45, 0.15] : null, strength: 0.35 };
+    case 'terran': return { kind: 2, a: jitter([0.05, 0.17, 0.36]), b: jitter([0.46, 0.38, 0.25]), c: jitter([0.3, 0.28, 0.2]), sea: -0.05 + r() * 0.3, atm: [0.4, 0.62, 1.0], strength: 0.7 };
+    case 'eyeball': return { kind: 9, a: jitter([0.06, 0.2, 0.34]), b: jitter([0.4, 0.3, 0.2]), c: jitter([0.28, 0.22, 0.17]), sea: 0.12 + r() * 0.35, atm: [0.55, 0.7, 0.95], strength: 0.55 };
     case 'gas': {
       // Sudarsky class colours: I tan/ammonia, II white water clouds, III azure, IV dark alkali, V glowing silicate
       const P = {
-        1: [[0.85, 0.75, 0.6], [0.65, 0.5, 0.38], [0.95, 0.9, 0.82], [0.75, 0.42, 0.3]],
-        2: [[0.92, 0.92, 0.9], [0.8, 0.82, 0.85], [1, 1, 1], [0.85, 0.85, 0.9]],
-        3: [[0.18, 0.35, 0.75], [0.12, 0.25, 0.6], [0.3, 0.5, 0.9], [0.2, 0.3, 0.7]],
-        4: [[0.18, 0.17, 0.2], [0.1, 0.1, 0.14], [0.3, 0.2, 0.2], [0.35, 0.15, 0.1]],
-        5: [[0.35, 0.18, 0.12], [0.2, 0.1, 0.08], [0.6, 0.3, 0.15], [0.9, 0.5, 0.2]],
-      }[look.cls];
-      const atm = { 1: [0.9, 0.8, 0.6], 2: [0.9, 0.9, 1], 3: [0.3, 0.5, 1], 4: [0.3, 0.3, 0.4], 5: [0.9, 0.4, 0.2] }[look.cls];
-      return { kind: 3, a: jitter(P[0]), b: jitter(P[1]), c: P[2], d: P[3], bands: 6 + Math.floor(r() * 8), atm, strength: 0.5 };
+        1: pick([[[0.88, 0.78, 0.62], [0.62, 0.43, 0.29], [0.97, 0.92, 0.83], [0.72, 0.35, 0.22]], [[0.9, 0.82, 0.62], [0.74, 0.6, 0.4], [0.97, 0.94, 0.82], [0.62, 0.45, 0.3]], [[0.8, 0.72, 0.62], [0.5, 0.4, 0.34], [0.93, 0.9, 0.86], [0.66, 0.32, 0.24]]]),
+        2: pick([[[0.93, 0.94, 0.95], [0.72, 0.76, 0.82], [1, 1, 1], [0.6, 0.66, 0.76]], [[0.94, 0.92, 0.88], [0.78, 0.76, 0.74], [1, 1, 0.98], [0.62, 0.62, 0.66]]]),
+        3: pick([[[0.2, 0.38, 0.74], [0.09, 0.2, 0.5], [0.42, 0.6, 0.92], [0.13, 0.24, 0.55]], [[0.24, 0.45, 0.7], [0.1, 0.26, 0.48], [0.5, 0.7, 0.9], [0.16, 0.3, 0.5]], [[0.27, 0.36, 0.66], [0.13, 0.17, 0.42], [0.48, 0.56, 0.84], [0.2, 0.2, 0.5]]]),
+        4: [[0.2, 0.18, 0.2], [0.085, 0.08, 0.11], [0.34, 0.24, 0.22], [0.3, 0.14, 0.1]],
+        5: [[0.34, 0.2, 0.15], [0.16, 0.09, 0.08], [0.56, 0.36, 0.24], [0.5, 0.24, 0.12]],
+      }[look.cls].map((c) => jitter(c, 0.05));
+      const atm = { 1: [0.9, 0.8, 0.6], 2: [0.85, 0.9, 1], 3: [0.3, 0.5, 1], 4: [0.4, 0.35, 0.45], 5: [1, 0.45, 0.2] }[look.cls];
+      return { kind: 3, a: P[0], b: P[1], c: P[2], d: P[3], bands: 8 + r() * 12, turb: 0.7 + r() * 0.9, storms: storms(1 + Math.floor(r() * 4), 0.05, 0.17), heat: look.cls >= 4 ? 0.25 + 0.75 * heat : 0, glow: glowOf(Math.max(1000, T * 1.25)), atm, strength: 0.5 };
     }
-    case 'icegiant': return { kind: 4, a: jitter([0.45, 0.72, 0.85], 0.08), b: [0.35, 0.6, 0.8], atm: [0.55, 0.8, 1.0], strength: 0.6 };
-    case 'icy': return { kind: 5, a: [0.82, 0.84, 0.88], b: jitter([0.7, 0.68, 0.66]), c: [0.55, 0.45, 0.4] };
-    case 'venusian': return { kind: 6, a: [0.92, 0.85, 0.65], b: [0.8, 0.7, 0.5], atm: [0.95, 0.85, 0.6], strength: 0.8 };
-    case 'hazy': return { kind: 7, a: [0.85, 0.6, 0.3], b: [0.7, 0.45, 0.2], atm: [0.9, 0.6, 0.3], strength: 0.9 };
-    case 'arid': return { kind: 8, a: jitter([0.62, 0.38, 0.24]), b: jitter([0.4, 0.28, 0.2]), c: [0.25, 0.2, 0.18], atm: [0.95, 0.65, 0.5], strength: 0.25 };
+    case 'icegiant': { const c = pick([[[0.5, 0.76, 0.84], [0.38, 0.64, 0.78]], [[0.3, 0.5, 0.86], [0.2, 0.36, 0.74]], [[0.44, 0.68, 0.88], [0.3, 0.54, 0.8]]]); return { kind: 4, a: jitter(c[0]), b: jitter(c[1]), c: [0.72, 0.88, 0.95], d: [0.95, 0.98, 1], bands: 7 + r() * 6, turb: 0.35 + r() * 0.6, storms: r() < 0.6 ? storms(1, 0.1, 0.2) : [], atm: [0.55, 0.8, 1.0], strength: 0.6 }; }
+    case 'subneptune': {
+      // photochemical haze makes these flat and pale (GJ 1214 b); cooler ones may show methane blue, hot ones glow
+      const c = T > 900 ? [[0.42, 0.3, 0.26], [0.28, 0.18, 0.17]] : T > 450 ? pick([[[0.72, 0.62, 0.52], [0.58, 0.47, 0.4]], [[0.66, 0.6, 0.66], [0.5, 0.44, 0.54]], [[0.74, 0.68, 0.54], [0.6, 0.52, 0.4]]]) : T > 200 ? pick([[[0.6, 0.72, 0.8], [0.42, 0.55, 0.68]], [[0.72, 0.76, 0.76], [0.54, 0.6, 0.64]], [[0.52, 0.66, 0.72], [0.36, 0.5, 0.6]]]) : [[0.45, 0.68, 0.84], [0.32, 0.54, 0.76]];
+      return { kind: 7, a: jitter(c[0]), b: jitter(c[1]), c: jitter(c[0]).map((x) => Math.min(1, x * 1.18)), d: [0.95, 0.94, 0.92], bands: 6 + r() * 7, turb: T > 700 ? 0.12 : 0.2 + r() * 0.5, storms: r() < 0.3 ? storms(1, 0.08, 0.16) : [], heat: heat * 0.8, glow: glowOf(Math.max(1000, T * 1.15)), atm: T > 900 ? [1, 0.6, 0.4] : c[0], strength: 0.75 };
+    }
+    case 'icy': return { kind: 5, a: jitter([0.84, 0.87, 0.9]), b: jitter([0.68, 0.68, 0.68]), c: jitter([0.5, 0.36, 0.28]) };
+    case 'venusian': return { kind: 6, a: [0.95, 0.88, 0.7], b: jitter([0.72, 0.57, 0.36]), atm: [0.95, 0.85, 0.6], strength: 0.8 };
+    case 'hazy': return { kind: 7, a: [0.88, 0.62, 0.3], b: [0.76, 0.5, 0.22], c: [0.8, 0.55, 0.3], d: [0.9, 0.7, 0.4], bands: 4, turb: 0, atm: [0.75, 0.55, 0.75], strength: 0.9 };
+    case 'arid': return { kind: 8, a: jitter([0.72, 0.44, 0.26]), b: jitter([0.36, 0.23, 0.17]), c: jitter([0.55, 0.36, 0.24]), atm: [0.95, 0.65, 0.5], strength: 0.25 };
     default: { // barren rock (Mercury/Moon-like greys and browns)
-      const tones = [[0.45, 0.43, 0.41], [0.5, 0.42, 0.35], [0.38, 0.36, 0.36], [0.52, 0.4, 0.33]];
-      const t = tones[Math.floor(r() * tones.length)];
-      return { kind: 0, a: jitter(t), b: jitter(t.map((x) => x * 0.65)), c: [0.7, 0.68, 0.66] };
+      const t = pick([[0.52, 0.5, 0.47], [0.56, 0.47, 0.39], [0.44, 0.42, 0.42], [0.58, 0.45, 0.36], [0.47, 0.44, 0.38]]);
+      return { kind: 0, a: jitter(t), b: jitter(t.map((x) => x * 0.62)) };
     }
   }
 }
@@ -313,7 +283,8 @@ export function makePlanet(p, look, detail = 1) {
       uniforms: {
         uKind: { value: pal.kind }, uSeed: { value: ((p.seed || 1) % 1000) / 37 }, uA: { value: V(pal.a) }, uB: { value: V(pal.b) },
         uC: { value: V(pal.c || pal.a) }, uD: { value: V(pal.d || pal.b) }, uSea: { value: pal.sea || 0 }, uDetail: { value: detail },
-        uLight: { value: light }, uTime: { value: 0 }, uBands: { value: pal.bands || 8 }, uMuted: { value: look.muted ? 1 : 0 },
+        uLight: { value: light }, uTime: { value: 0 }, uBands: { value: pal.bands || 8 }, uHeat: { value: pal.heat || 0 }, uGlow: { value: V(pal.glow || [0, 0, 0]) }, uTurb: { value: pal.turb ?? 1 },
+        uStorm: { value: [0, 1, 2, 3].map((k) => new THREE.Vector4(...(pal.storms?.[k] || [0, 1, 0, 0]))) },
         ...sh,
       },
     });

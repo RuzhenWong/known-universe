@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { OrbitControls } from '../lib/OrbitControls.js';
 import {
   AU_KM, R_SUN_KM, R_EARTH_KM, IAU, PLANET_SHAPE, MOON_EARTH_MASS, SOLAR, j2000, bodyAxes, eclToScene, eqToEcl,
-  keplerPos, orbitNormal, isWhiteDwarf, solarPosition, moonGeo, sunGeoTable, loadMoonSun, moonNormalMeeus, starTeff, starRadius, starMass, keplerPeriod, planetLook, rng,
+  keplerPos, orbitNormal, isWhiteDwarf, solarPosition, moonGeo, sunGeoTable, loadMoonSun, moonNormalMeeus, specClass, starTeff, starRadius, starMass, keplerPeriod, planetLook, rng,
 } from './astro.js';
 import { makeStar, makePlanet, makeMoon, makeAsteroids, glowTexture } from './render.js';
 import { bvToRgb } from './map.js';
@@ -144,6 +144,7 @@ const PT_COLOR = { venus: [1, 0.97, 0.88], mars: [1, 0.68, 0.48], jupiter: [1, 0
 export function createRealView(container, opts) {
   const renderer = new THREE.WebGLRenderer({ antialias: true, logarithmicDepthBuffer: true });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  const PR = { value: renderer.getPixelRatio() };
   renderer.autoClear = false;
   renderer.setClearColor(0x000000);
   container.appendChild(renderer.domElement);
@@ -250,7 +251,7 @@ export function createRealView(container, opts) {
     g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
     g.setAttribute('size', new THREE.Float32BufferAttribute(size, 1));
     g.setAttribute('alpha', new THREE.Float32BufferAttribute(alpha, 1));
-    bgScene.add(new THREE.Points(g, new THREE.ShaderMaterial({ vertexShader: SKY_VS, fragmentShader: SKY_FS, uniforms: { pr: { value: renderer.getPixelRatio() }, boost: skyBoost }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })));
+    bgScene.add(new THREE.Points(g, new THREE.ShaderMaterial({ vertexShader: SKY_VS, fragmentShader: SKY_FS, uniforms: { pr: PR, boost: skyBoost }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })));
     buildBand(viewerLy);
     buildDso(viewerLy);
     meteorGroup = new THREE.Group(); meteors = [];
@@ -282,7 +283,7 @@ export function createRealView(container, opts) {
     g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
     g.setAttribute('size', new THREE.Float32BufferAttribute(size, 1));
     g.setAttribute('alpha', new THREE.Float32BufferAttribute(alpha, 1));
-    bandPts = new THREE.Points(g, new THREE.ShaderMaterial({ vertexShader: SKY_VS, fragmentShader: SKY_FS, uniforms: { pr: { value: renderer.getPixelRatio() }, boost: { value: 1 } }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+    bandPts = new THREE.Points(g, new THREE.ShaderMaterial({ vertexShader: SKY_VS, fragmentShader: SKY_FS, uniforms: { pr: PR, boost: { value: 1 } }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
     bgScene.add(bandPts);
   }
 
@@ -358,15 +359,15 @@ export function createRealView(container, opts) {
 
   function starBody(star, key, center) {
     const teff = starTeff(star).t, R = starRadius(star).r * R_SUN_KM;
-    const mesh = makeStar(teff, { seed: star.i, whiteDwarf: isWhiteDwarf(star) });
+    const mesh = makeStar(teff, { seed: star.i || 1, whiteDwarf: isWhiteDwarf(star), cls: specClass(star.sp), radius: R / R_SUN_KM, mass: starMass(star), name: star.n });
     mesh.scale.setScalar(R);
     const grp = new THREE.Group();
     grp.add(mesh);
     // screen-space glow so a star stays visible as a bright point from far away (its disk is sub-pixel)
-    const pt = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), color: mesh.material.uniforms.uColor.value, sizeAttenuation: false, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+    const pt = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), color: mesh.userData.color, sizeAttenuation: false, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
     pt.scale.setScalar(0.12);
     grp.add(pt);
-    return { key, kind: 'star', name: opts.starName(star), r: R, obj: grp, data: star, pos: () => center, update: (t) => mesh.userData.update(t) };
+    return { key, kind: 'star', name: opts.starName(star), r: R, obj: grp, data: star, star: mesh, pos: () => center, update: (t) => mesh.userData.update(t) };
   }
 
   // ---------------------------------------------------------------- Solar System (real data)
@@ -462,7 +463,7 @@ export function createRealView(container, opts) {
     g.setAttribute('el2', new THREE.BufferAttribute(e2, 3));
     g.setAttribute('el3', new THREE.BufferAttribute(e3, 3));
     const mat = new THREE.ShaderMaterial({ vertexShader: SB_VS, fragmentShader: SB_FS, transparent: true, depthWrite: false,
-      uniforms: { uDays: { value: 0 }, uOrigin: { value: new THREE.Vector3() }, pr: { value: renderer.getPixelRatio() }, uAlpha: { value: 0.75 } } });
+      uniforms: { uDays: { value: 0 }, uOrigin: { value: new THREE.Vector3() }, pr: PR, uAlpha: { value: 0.75 } } });
     sbPoints = new THREE.Points(g, mat);
     sbPoints.frustumCulled = false;
     scene.add(sbPoints);
@@ -685,7 +686,7 @@ export function createRealView(container, opts) {
   ptGeo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(PT_MAX * 3), 3));
   ptGeo.setAttribute('size', new THREE.BufferAttribute(new Float32Array(PT_MAX), 1));
   ptGeo.setAttribute('alpha', new THREE.BufferAttribute(new Float32Array(PT_MAX), 1));
-  const ptPoints = new THREE.Points(ptGeo, new THREE.ShaderMaterial({ vertexShader: PTS_VS, fragmentShader: PTS_FS, uniforms: { pr: { value: renderer.getPixelRatio() } }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+  const ptPoints = new THREE.Points(ptGeo, new THREE.ShaderMaterial({ vertexShader: PTS_VS, fragmentShader: PTS_FS, uniforms: { pr: PR }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
   ptPoints.frustumCulled = false;
   const corona = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), color: 0xfff4e0, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0 }));
   const cardinalEls = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'].map((k, i) => {
@@ -700,6 +701,29 @@ export function createRealView(container, opts) {
       hud.appendChild(el); dsoLblPool[i] = el;
     }
     return dsoLblPool[i];
+  }
+  // names of the layers inside a star that has been cut open
+  const layerPool = [];
+  const lp = new THREE.Vector3(), ln = new THREE.Vector3();
+  function updateLayers(w, h) {
+    let n = 0;
+    for (const b of bodies) {
+      if (!b.star || obs) continue;
+      const camD = camera.position.distanceTo(b.obj.position);
+      if (camD > b.r * 9 || camD < b.r * 1.15) continue;
+      for (const l of b.star.userData.cutLabels()) {
+        lp.copy(l.p).multiplyScalar(b.r).add(b.obj.position);
+        if (ln.copy(camera.position).sub(lp).dot(l.n) < 0) continue;       // that face is turned away
+        lp.project(camera);
+        if (lp.z > 1 || Math.abs(lp.x) > 1 || Math.abs(lp.y) > 1) continue;
+        if (!layerPool[n]) { layerPool[n] = document.createElement('div'); layerPool[n].className = 'rv-layer'; hud.appendChild(layerPool[n]); }
+        const el = layerPool[n++], txt = opts.layerName?.(l.key) || l.key;
+        if (el.textContent !== txt) el.textContent = txt;
+        el.style.display = 'block';
+        el.style.transform = `translate(-50%, -50%) translate(${((lp.x + 1) / 2 * w) | 0}px, ${((1 - lp.y) / 2 * h) | 0}px)`;
+      }
+    }
+    for (let i = n; i < layerPool.length; i++) layerPool[i].style.display = 'none';
   }
   const D2R = Math.PI / 180;
   const dirOf = (az, alt, f) => {
@@ -873,7 +897,10 @@ export function createRealView(container, opts) {
     atmoU.uUp.value.set(...f.up); atmoU.uSun.value.set(...L.toSun); atmoU.uSunAlt.value = L.sAlt; atmoU.uLum.value = L.lum;
     // totality: the corona becomes visible around the covered Sun (shape illustrative)
     const sun = bodies[0];
-    corona.material.opacity = obs.ground ? Math.max(0, Math.min(1, (L.cover - 0.985) / 0.015)) * 0.9 : 0;
+    const total = obs.ground ? Math.max(0, Math.min(1, (L.cover - 0.985) / 0.015)) : 0;
+    corona.material.opacity = total * 0.4;
+    // from the ground prominences and corona only show while the Moon hides the disk
+    if (sun.star) for (const m of sun.star.userData.fx) m.visible = !obs.ground || total > 0;
     corona.position.set(sun.world[0] - origin[0], sun.world[1] - origin[1], sun.world[2] - origin[2]);
     corona.scale.setScalar(sun.r * 7);
     const lim = limitMag(obs.fov, L.lum);
@@ -961,7 +988,7 @@ export function createRealView(container, opts) {
     if (!obs) return;
     const b = bodies.find((x) => x.key === obs.key);
     obs = null;
-    bodies.forEach((x) => { if (x.obj) x.obj.visible = true; });
+    bodies.forEach((x) => { if (x.obj) x.obj.visible = true; if (x.star) for (const m of x.star.userData.fx) m.visible = true; });
     if (sbPoints) sbPoints.visible = true;
     scene.remove(ptPoints); scene.remove(corona);
     cardinalEls.forEach((el) => { el.style.display = 'none'; });
@@ -1013,10 +1040,21 @@ export function createRealView(container, opts) {
 
   // ---------------------------------------------------------------- loop
   const tmp = new THREE.Vector3();
+  let insetX = 0, insetY = 0;
+  // close-ups of stars and planets are heavy: on a slow device give up sharpness before smoothness
+  let slowSum = 0, slowN = 0;
+  function adapt(ms) {
+    if (opts.fixedQuality || ms > 400) return;                      // a pause, not a slow frame
+    slowSum += ms;
+    if (++slowN < 45) return;
+    const avg = slowSum / slowN; slowSum = slowN = 0;
+    if (avg > 36 && PR.value > 0.8) { PR.value = Math.max(0.75, PR.value * 0.75); renderer.setPixelRatio(PR.value); resize(); }
+  }
   function frame() {
     if (!running) return;
     requestAnimationFrame(frame);
     const now = performance.now();
+    adapt(now - lastPerf);
     const dt = Math.min(0.1, (now - lastPerf) / 1000); lastPerf = now;
     step(dt, now);
   }
@@ -1088,6 +1126,10 @@ export function createRealView(container, opts) {
       o.line.visible = op > 0.01;
     });
 
+    // keep the subject in the part of the screen the side panel leaves free
+    const room = (!obs && opts.sidePanel?.()) || [0, 0], vw = container.clientWidth, vh = container.clientHeight, ease = Math.min(1, dt * 6);
+    insetX += (room[0] / 2 - insetX) * ease; insetY += (room[1] / 2 - insetY) * ease;
+    for (const c of [camera, bgCam]) { if (Math.abs(insetX) + Math.abs(insetY) > 0.5) c.setViewOffset(vw, vh, insetX, insetY, vw, vh); else if (c.view?.enabled) c.clearViewOffset(); }
     bgCam.quaternion.copy(camera.quaternion);
     renderer.clear();
     renderer.render(bgScene, bgCam);
@@ -1114,11 +1156,14 @@ export function createRealView(container, opts) {
       if (show && b.kind === 'planet' && b !== focus && bodies[0] !== focus && focus) {
         const fs = screen.get(focus); if (fs && Math.hypot(s[0] - fs[0], s[1] - fs[1]) < 10) show = false;
       }
+      // once a body fills a good part of the view its name is in the panel; the label would only cover it
+      if (show && !obs && b === focus && b.r / camD * h > 0.1 * h * Math.tan(camera.fov * Math.PI / 360) * 2) show = false;
       if (show) shown.push(s);
       b.label.style.display = show ? 'flex' : 'none';
       if (show) b.label.style.transform = `translate(${(s[0] - 5) | 0}px, ${(s[1] - 5) | 0}px)`;
       b.label.classList.toggle('focus', b === focus);
     });
+    updateLayers(w, h);
     if (obs) { updateFeatures(0, 0); observerHud(w, h); } else {
       if (focus && focus.kind !== 'star' && focus.kind !== 'minor') loadFeatures(focus.key);
       updateFeatures(w, h);
@@ -1179,12 +1224,38 @@ export function createRealView(container, opts) {
     },
     /** Fly right up to a body, arriving on its sunlit side with a slice of night in view. */
     visit(key) {
-      const b = bodies.find((x) => x.key === key); if (!b || obs) return;
-      flyTo(b, b === bodies[0] ? b.r * 5 : Math.max(b.r * (b.data?.rings ? 7 : 4.5), 30));
-      if (b === bodies[0]) return;
+      const b = bodies.find((x) => x.key === key); if (!b || obs) return false;
+      // a planet of unknown size is only a point: stay far enough back to see it beside its star
+      const wide = Math.min(1.9, Math.max(1, 0.95 / camera.aspect));       // on a narrow screen step back until the whole disk fits
+      const near = b.unresolved ? Math.max(len(sub(b.world, bodies[0].world)) * 1.6, bodies[0].r * 8) : b.r * (b.data?.rings ? 7 : 4.5) * wide;
+      flyTo(b, b.kind === 'star' ? b.r * 3.7 * wide : Math.max(near, 30));
+      if (b.kind === 'star') return true;
       const u = norm(sub(bodies[0].world, b.world)), side = norm(cross([0, 1, 0], u));
       flight.dir = V3(norm(add(add(u, mul(side, 0.7)), [0, 0.35, 0])));
+      return true;
     },
+    /** Same, for a planet of the system on screen: Solar System bodies go by name, exoplanets by index. */
+    visitPlanet(p) {
+      if (this.visit(p.texture || 'p' + p.idx)) return true;
+      if (p.type !== 'belt' || obs) return false;
+      // the main belt has no body of its own: step back until the whole ring of real asteroids is in view, seen from above
+      flyTo(bodies[0], p.a * AU_KM * 3.2);
+      flight.dir = V3(norm([0.2, 1, 0.55]));
+      return true;
+    },
+    /** Look at the star of this system from close up. */
+    visitStar() { return bodies[0] ? this.visit(bodies[0].key) : false; },
+    /** Cut an octant out of the star, open towards the camera (or close it again); returns the layers shown. */
+    cutStar(on) {
+      const b = bodies[0]; if (!b?.star || obs) return null;
+      if (on) {
+        const from = add(origin, camera.position.toArray());
+        b.star.userData.setCut(true, norm(sub(from, b.world)));
+        if (focus !== b || camera.position.length() > b.r * 8) flyTo(b, b.r * 3.7 * Math.min(1.9, Math.max(1, 0.95 / camera.aspect)));
+      } else b.star.userData.setCut(false);
+      return b.star.userData.layers;
+    },
+    starInfo: () => (bodies[0]?.star ? { kind: bodies[0].star.userData.kind, layers: bodies[0].star.userData.layers } : null),
     focusKey(key) { const b = bodies.find((x) => x.key === key); if (b) centerOn(b); },
     focusPlanetIdx(idx) { const b = bodies.find((x) => x.data && x.data.idx === idx && (x.kind === 'planet' || x.kind === 'belt')); if (b) centerOn(b); },
     releaseHandoff() { handing = false; },

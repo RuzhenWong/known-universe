@@ -4,7 +4,9 @@ import { createSystemView } from './sysview.js';
 import { createRealView, prefetchViewData } from './realview.js';
 import { starTeff, starRadius, planetLook, luminosity, specClass, habitableZone, sunMoonGeo, eclToScene, solarPosition, loadMoonSun } from './astro.js';
 import { PLACES, subPoint, SHOWERS, horizonFrame, altAz, eqToScene } from './earthsky.js';
-import { loadDeepSky, dsoSizeLy, raDecToEq } from './galaxy.js';
+import { loadDeepSky, dsoSizeLy, raDecToEq, armLine } from './galaxy.js';
+import { STAGES } from './cosmos.js';
+import { LAYERS, SURFACE, ARM_INFO, UI } from './structure.js';
 import { featureName, featureType } from './featnames.js';
 import { TOURS, CARDS } from './learn.js';
 
@@ -215,7 +217,7 @@ async function goTour(k) {
     if (S.view !== 'system' || S.viewStarId !== s.i || S.rvStarId !== s.i) await enterSystem(s.i);
     if (st.body) rv.visit(st.body);
     else if (!st.planet) rv.overview();
-    if (st.planet) { const p = S.viewDetail?.planets.find((x) => x.letter === st.planet); if (p) rv.visit('p' + p.idx); }
+    if (st.planet) { const p = S.viewDetail?.planets.find((x) => x.letter === st.planet); if (p) rv.visitPlanet(p); }
   } else { if (S.view !== 'galaxy') exitToGalaxy(); S.selected = s.i; map.setSelected(s.i); map.flyTo(s.i, 6); }
   $('#panel-star').classList.add('hidden');   // the tour text says it all; keep the view clear
 }
@@ -315,6 +317,7 @@ async function starDetail(id) {
   return api(`star/${s ? s.i : id}`);
 }
 async function selectStar(id, fly = true) {
+  S.side = null; if (S.arm != null) { S.arm = null; map.setArm(null); }
   if (S.view !== 'galaxy') exitToGalaxy();
   S.selected = id;
   map.setSelected(id);
@@ -357,7 +360,9 @@ function renderStarPanel(d) {
   html += `<span class="tag obs">🔭 ${t('star.source.' + (s.src || 'HYG'))}</span>`;
   if (s.ex) html += `<span class="tag obs">🪐 ${t('star.exo')}: ${s.ex}</span>`;
   if (s.lg) html += `<span class="tag gold">★ ${t('star.temperate')}</span>`;
-  html += `</div><button class="btn block" style="margin-top:10px" data-act="entersys" data-star="${s.i}">${t('view.enter')}</button>`;
+  const here = S.view === 'system' && S.scale === 'real' && S.viewStarId === s.i;
+  html += here ? `</div><div class="star-tools"><button class="btn" data-act="starclose">🔆 ${L3(UI.closeStar)}</button><button class="btn ${S.starCut ? '' : 'ghost'}" data-act="starcut">◔ ${L3(S.starCut ? UI.uncut : UI.cut)}</button></div>`
+    : `</div><button class="btn block" style="margin-top:10px" data-act="entersys" data-star="${s.i}">${t('view.enter')}</button>`;
   html += s.i === 0 ? `<button class="btn block ghost" style="margin-top:6px" data-act="obsearth">🌍 ${t('obs.earth')}</button>`
     : `<button class="btn block ghost" style="margin-top:6px" data-act="obsstar" data-star="${s.i}">🌌 ${t('obs.fromStar')}</button>`;
 
@@ -376,6 +381,7 @@ function renderStarPanel(d) {
   if (s.src === 'Gaia') html += `<div class="sub">🛰 ${t('star.gaiaNote', { id: esc(s.gaia) })}</div>`;
   if (cls === 'D' || cls === 'L') html += `<div class="callout info" style="margin-top:8px">${t('star.kind.' + cls)}</div>`;
   if (cls === 'D' && /^D[A-Z]*Z/.test(s.sp || '')) html += `<div class="callout info">${t('star.polluted')}</div>`;
+  if (S.view === 'system' && S.scale === 'real' && S.viewStarId === s.i) html += starInsideHtml();
   html += `<h3>${t('star.planets')}</h3>`;
   if (!d) html += `<p class="sub">${t('common.loading')}</p>`;
   else if (!d.planets.length) html += `<div class="sub">${t('star.noPlanets')}</div>`;
@@ -384,6 +390,16 @@ function renderStarPanel(d) {
   if (comps.length) html += `<h3>${t('star.companions')}</h3>` + comps.map((c) => `<button class="btn small ghost" data-act="picks" data-star="${c.i}">★ ${esc(starName(c))} <span class="sub">${esc(c.sp || '')}</span></button>`).join(' ');
   if (s.sec) html += sectorHtml(s);
   body.innerHTML = html;
+}
+/** What the star on screen looks like and is made of; the list of layers opens with the cut-away. */
+function starInsideHtml() {
+  const info = rv.starInfo(); if (!info) return '';
+  let h = '';
+  if (S.starCut) {
+    let r0 = 0;
+    h += `<h3>◔ ${L3(UI.inside)}</h3>` + info.layers.map(([k, r1]) => { const s = `<div class="layer l-${k}"><b>${L3(LAYERS[k].name)}</b> <span class="sub">${Math.round(r0 * 100)}–${Math.round(r1 * 100)}% R</span><div class="sub">${L3(LAYERS[k].text)}</div></div>`; r0 = r1; return s; }).join('') + `<div class="sub">ⓘ ${L3(UI.insideNote)}</div>`;
+  }
+  return h + `<h3>🔆 ${L3(UI.surface)}</h3>` + SURFACE[info.kind].map(([n, x]) => `<div class="layer"><b>${L3(n)}</b><div class="sub">${L3(x)}</div></div>`).join('');
 }
 const fmtNum2 = (v) => (v < 10 ? String(+v.toPrecision(2)) : fmtNum(v));
 function raStr(h) { const hh = Math.floor(h); const mm = Math.round((h - hh) * 60); return `${hh}h${String(mm).padStart(2, '0')}m`; }
@@ -408,7 +424,7 @@ document.addEventListener('click', async (e) => {
       if (window.innerWidth <= 760) openTab(null);
       if (S.view !== 'system' || S.viewStarId !== star) await enterSystem(star);
       const p = S.viewDetail?.planets.find((x) => x.idx === +d.idx); if (!p || S.viewStarId !== star) break;
-      if (S.scale === 'real' && p.a) rv.visit('p' + p.idx);
+      if (S.scale === 'real' && p.a && rv.visitPlanet(p)) { if (p.type === 'belt') { S.viewPlanetIdx = p.idx; renderPlanetPanel(); } }
       else { S.focusBody = { kind: 'planet', data: p }; S.viewPlanetIdx = p.idx; renderPlanetPanel(); }
       break;
     }
@@ -473,6 +489,17 @@ document.addEventListener('click', async (e) => {
     case 'dsoinfo': e.preventDefault(); openDsoPanel(dsoList.find((o) => o.id === d.dso)); break;
     case 'dsoearth': observeDsoFromEarth(dsoList.find((o) => o.id === d.dso)); break;
     case 'dsomap': map.viewDso(dsoList.find((o) => o.id === d.dso)); break;
+    case 'starclose': if (window.innerWidth <= 760) $('#panel-star').classList.add('hidden'); rv.visitStar(); break;
+    case 'starcut':
+      if (!rv.starInfo()) break;
+      S.starCut = !S.starCut;
+      rv.cutStar(S.starCut);
+      if (S.selected != null) renderStarPanel(S.viewDetail);
+      break;
+    case 'scalego': goScale(d.id); break;
+    case 'scaleinfo': openStagePanel(d.id); break;
+    case 'armoff': S.arm = null; map.setArm(null); $('#panel-star').classList.add('hidden'); break;
+    case 'cosmosgo': { const it = cosmosItem(d.id); if (it) { map.viewCosmos(it); if (window.innerWidth <= 760) $('#panel-star').classList.add('hidden'); } break; }
     case 'rvoverview': rv.overview(); break;
     case 'featback': if (S.focusBody) onRealFocus(S.focusBody); break;
     case 'crumb': if (d.to === 'galaxy') exitToGalaxy(); else if (d.to === 'system') enterSystem(S.viewStarId); break;
@@ -605,7 +632,9 @@ function setLang(l) {
   map?.relabel();
   renderTop(); renderDock(); renderLeft();
   if (!$('#modal').classList.contains('hidden')) openWelcome();
+  renderScales();
   if (S.view === 'observe') renderObsPanel();
+  else if (S.view === 'galaxy' && S.side && !$('#panel-star').classList.contains('hidden')) S.side();
   else if (S.view === 'system' && S.focusBody) onRealFocus(S.focusBody);
   else if (S.selected != null) renderStarPanel(S.detail);
   if (S.view !== 'galaxy') { renderCrumbs(); renderBasis(); }
@@ -650,6 +679,7 @@ async function enterSystem(starId, cam = null) {
   }
   clearTimeout(slow);
   if (my !== entering) return;     // a newer request superseded this one
+  S.starCut = false;
   S.view = 'system'; S.viewStarId = starId; S.viewPlanetIdx = null; S.viewMoonIdx = null; S.viewDetail = d; S.focusBody = null;
   S.selected = starId; S.detail = d;
   document.body.classList.add('inview');
@@ -816,7 +846,7 @@ function renderBasisInner() {
       html += `<li>${t('look.realScale')}</li>`;
       html += `<li>${S.viewStarId === 0 ? t('look.realSol', { epoch: rv.epoch() || '' }) : t('look.realExo')}</li>`;
       if (S.viewStarId === 0) html += `<li>${t('look.small', { n: (S.data?.datasets.smallbodies.records ?? 0).toLocaleString() })}</li>`;
-      html += `<li>${t('look.sky')}</li><li>${t('look.time')}</li>`;
+      html += `<li>${t(S.viewStarId === 0 ? 'look.sunFace' : 'look.starFace')}</li><li>${t('look.sky')}</li><li>${t('look.time')}</li>`;
     } else {
       html += `<li>${t('star.gran')}</li><li>${t('look.scale')}</li><li>${t('look.hz')}</li>`;
       html += `<li>${S.viewStarId === 0 ? t('look.solarPhase') : t('look.phase')}</li>`;
@@ -1010,6 +1040,7 @@ function fmtAng(deg) { return deg >= 1 ? `${deg.toFixed(1)}°` : deg * 60 >= 1 ?
 
 function openDsoPanel(o) {
   if (!o) return;
+  S.side = () => openDsoPanel(o);
   moment('copy.dso');
   S.dsoOpen = o.id;
   const sizeLy = dsoSizeLy(o);
@@ -1025,11 +1056,100 @@ function openDsoPanel(o) {
   html += `<p>${t('dso.' + o.id + '.d')}</p><div class="sub">${t('dso.distSrc')}: ${esc(o.src)}</div>`;
   html += `<div class="action"><button class="btn block" data-act="dsoearth" data-dso="${o.id}">🌍 ${t('dso.fromEarth')}</button>`;
   if (S.view === 'galaxy') html += `<button class="btn block ghost" style="margin-top:6px" data-act="dsomap" data-dso="${o.id}">🗺 ${t('dso.onMap')}</button>`;
+  if (S.view === 'galaxy' && o.t === 'gal' && o.d > 1e6) html += `<button class="btn block ghost" style="margin-top:6px" data-act="scalego" data-id="${o.d < 4e6 ? 'lg' : 'virgo'}">🔭 ${L3(STAGES.find((x) => x.id === (o.d < 4e6 ? 'lg' : 'virgo')).name)}</button>`;
   html += `</div>`;
   $('#panel-star').classList.remove('hidden');
   $('#panel-star .body').innerHTML = html;
   $('#panel-star .body').scrollTop = 0;
 }
+
+// =====================================================================================
+// scales beyond the stars: ladder, arms of the Milky Way, galaxies and clusters
+// =====================================================================================
+const fmtLy = (ly) => {
+  const big = (v) => (v < 10 ? +v.toPrecision(2) : Math.round(v)).toLocaleString();
+  if (S.lang === 'zh') return ly >= 1e8 ? `${big(ly / 1e8)} 亿光年` : ly >= 1e4 ? `${big(ly / 1e4)} 万光年` : `${big(ly)} 光年`;
+  const u = S.lang === 'es' ? ['años luz', 'millones de años luz', 'mil millones de años luz'] : ['light years', 'million light years', 'billion light years'];
+  return ly >= 1e9 ? `${big(ly / 1e9)} ${u[2]}` : ly >= 1e6 ? `${big(ly / 1e6)} ${u[1]}` : `${big(ly >= 1e4 ? Math.round(ly / 100) * 100 : ly)} ${u[0]}`;
+};
+const panelStar = $('#panel-star');
+/** Pixels the open panel takes from the right (wide screens) or from the bottom (phones). */
+let roomAt = 0, room = [0, 0];
+function panelRoom() {
+  const n = performance.now();
+  if (n - roomAt > 250) { roomAt = n; room = panelStar.classList.contains('hidden') ? [0, 0] : window.innerWidth > 760 ? [400, 0] : [0, panelStar.offsetHeight]; }   // measured now and then, not every frame
+  return room;
+}
+let cosmosItems = null;
+const cosmosItem = (id) => (cosmosItems || (cosmosItems = map.cosmosItems())).find((x) => x.id === id);
+function renderScales() {
+  const el = $('#scales'); if (!el) return;
+  el.querySelector('.steps').innerHTML = `<button data-act="entersys" data-star="0" class="sun">☀ ${L3(UI.solar)}</button>` +
+    STAGES.map((s) => `<button data-act="scalego" data-id="${s.id}" class="${s.id === S.stage ? 'on' : ''}">${L3(s.name)}</button>`).join('');
+  el.querySelector('.steps').setAttribute('aria-label', L3(UI.ladder));
+  S.scaleTxt = null;
+}
+/** Called by the map on every frame: which step of the ladder is on screen, and how long the bar is. */
+function onScale(stage, camD, pxPerRad) {
+  const el = $('#scales'); if (!el) return;
+  if (stage !== S.stage) {
+    S.stage = stage;
+    document.body.classList.toggle('farout', stage !== 'near');
+    el.querySelectorAll('.steps button').forEach((b) => b.classList.toggle('on', b.dataset.id === stage));
+    const on = el.querySelector('.steps .on'), box = el.querySelector('.steps');
+    if (on) box.scrollTo({ left: on.offsetLeft - box.clientWidth / 2 + on.clientWidth / 2, behavior: 'smooth' });
+  }
+  const per = camD / pxPerRad, raw = per * 110, p = Math.pow(10, Math.floor(Math.log10(raw))), m = raw / p, L = (m >= 5 ? 5 : m >= 2 ? 2 : 1) * p;
+  const txt = L >= 1 ? fmtLy(L) : `${+L.toPrecision(1)} ${t('star.ly')}`, w = Math.round(L / per);
+  if (S.scaleTxt !== txt + w) { S.scaleTxt = txt + w; el.querySelector('.bar i').style.width = w + 'px'; el.querySelector('.bar span').textContent = txt; }
+}
+function goScale(id) {
+  const again = S.stage === id && S.stagePanel === id;
+  if (S.view !== 'galaxy') exitToGalaxy();
+  map.flyScale(id);
+  if (S.arm != null && id !== 'mw') { S.arm = null; map.setArm(null); }
+  if (window.innerWidth > 760 || again || S.stage === id) openStagePanel(id); else $('#panel-star').classList.add('hidden');
+}
+function showSide(html) { $('#panel-star').classList.remove('hidden'); $('#panel-star .body').innerHTML = html; $('#panel-star .body').scrollTop = 0; }
+function openStagePanel(id) {
+  const s = STAGES.find((x) => x.id === id); if (!s) return;
+  S.stagePanel = id; S.side = () => openStagePanel(id);
+  const k = STAGES.indexOf(s), next = STAGES[k + 1], prev = STAGES[k - 1];
+  let h = `<h2>🔭 ${esc(L3(s.name))}</h2><div class="sub">${esc(L3(s.size))}</div><p>${esc(L3(s.text))}</p>`;
+  if (id === 'mw') h += '<h3>' + L3(UI.arm) + '</h3>' + ['perseus', 'sagittariusCarina', 'scutumCentaurus', 'normaOuter', 'local', 'bar'].map((a) => `<button class="btn small ghost arm-chip" data-arm="${a}" style="--c:rgb(${ARM_INFO[a].color.map((x) => Math.round(x * 255)).join(',')})">${esc(t('gal.' + a).split('·')[0])}</button>`).join(' ');
+  if (['lg', 'virgo'].includes(id)) h += `<div class="sub">ⓘ ${esc(L3(UI.icon))}</div>`;
+  h += `<div class="action">${next ? `<button class="btn block" data-act="scalego" data-id="${next.id}">＋ ${esc(L3(next.name))}</button>` : ''}${prev ? `<button class="btn block ghost" style="margin-top:6px" data-act="scalego" data-id="${prev.id}">－ ${esc(L3(prev.name))}</button>` : ''}</div>`;
+  showSide(h);
+}
+function openArmPanel(key) {
+  const a = ARM_INFO[key]; if (!a) return;
+  S.arm = key; S.side = () => openArmPanel(key); map.setArm(a.path);
+  let h = `<h2 style="color:rgb(${a.color.map((x) => Math.round(x * 255)).join(',')})">🌀 ${esc(t('gal.' + key))}</h2><div class="sub">${L3(key === 'bar' ? UI.armBar : UI.arm)}</div><p>${esc(L3(a.text))}</p>`;
+  if (a.path >= 0) {
+    const l = armLine(a.path), near = Math.min(...l.pts.map((p) => Math.hypot(...p))), kly = (v) => fmtLy(Math.round(v / 1000) * 1000);
+    h += `<div class="kv"><span class="k">${L3(UI.armR)}</span><span>${kly(l.rMin)} – ${kly(l.rMax)}</span><span class="k">${L3(UI.armSun)}</span><span>≈ ${fmtLy(Math.max(500, Math.round(near / 500) * 500))}</span>
+      <span class="k">${L3(UI.armLen)}</span><span>≈ ${fmtLy(Math.round(l.len / 1e4) * 1e4)}</span><span class="k">${L3(UI.armPitch)}</span><span>${a.pitch}</span><span class="k">${L3(UI.armSeen)}</span><span>${Math.round(l.seen * 100)}%</span></div>`;
+  }
+  const obj = a.dso.map((id) => dsoList.find((o) => o.id === id)).filter(Boolean);
+  if (obj.length) h += `<h3>✦ ${L3(UI.armObjects)}</h3>` + obj.map((o) => `<button class="btn small ghost" data-act="dsoinfo" data-dso="${o.id}">${esc(dsoName(o))}</button>`).join(' ');
+  h += `<div class="sub" style="margin-top:8px">ⓘ ${esc(L3(UI.armSrc))}</div><div class="action"><button class="btn block ghost" data-act="armoff">${L3(UI.armAll)}</button></div>`;
+  showSide(h);
+}
+function openCosmosPanel(it) {
+  if (it.kind === 'home' || it.id === 'laniakea') { openStagePanel(it.id === 'laniakea' ? 'laniakea' : it.id === 'home_mw' ? 'mw' : it.id === 'home_lg' ? 'lg' : 'universe'); return; }
+  S.side = () => openCosmosPanel(it);
+  let h = `<h2>✦ ${esc(L3(it.name))}</h2><div class="sub">${esc(L3(it.kind === 'galaxy' ? (it.group ? UI.group[it.group] : UI.gtype[it.gtype]) : UI.kind[it.kind]))}</div>`;
+  if (it.text) h += `<p>${esc(L3(it.text))}</p>`;
+  h += '<div class="kv">';
+  if (it.kind === 'galaxy' && it.group) h += `<span class="k">${L3(UI.type)}</span><span>${L3(UI.gtype[it.gtype])}</span><span class="k">${L3(UI.diam)}</span><span>≈ ${fmtLy(it.size)}</span>`;
+  h += `<span class="k">${L3(it.z ? UI.distNow : UI.dist)}</span><span>${it.z && it.z > 1000 ? '≈' : '≈'} ${fmtLy(it.d)}</span>`;
+  if (it.z) h += `<span class="k">${L3(UI.z)}</span><span>${it.z}</span><span class="k">${L3(UI.look)}</span><span>${S.lang === 'zh' ? Math.round(it.look * 10) + ' ' : it.look.toFixed(1) + ' '}${L3(UI.ago)}</span>`;
+  h += '</div>';
+  if (it.kind === 'galaxy') h += `<div class="sub" style="margin-top:8px">ⓘ ${esc(L3(UI.icon))}</div>`;
+  if (it.kind !== 'cmb') h += `<div class="action"><button class="btn block" data-act="cosmosgo" data-id="${it.id}">🚀 ${L3(UI.goto)}</button></div>`;
+  showSide(h);
+}
+document.addEventListener('click', (e) => { const b = e.target.closest('.arm-chip'); if (b) openArmPanel(b.dataset.arm); });
 
 function renderObsPanel() {
   const earth = S.obsStar === 0;
@@ -1249,12 +1369,14 @@ async function boot() {
     labelText: starLabel,
     onDso: (o) => openDsoPanel(dsoList.find((x) => x.id === o.id) || o),
     dsoName,
-    galaxyLabel: (k) => t('gal.' + k),
+    galaxyLabel: (k) => t('gal.' + k), onArm: openArmPanel, onCosmos: openCosmosPanel, cosmosName: (it) => L3(it.name), homeText: () => L3(UI.sunHere), onScale,
+    sidePanel: panelRoom,
   });
   const pName = (p) => planetName(S.byId.get(S.viewStarId), p);
   rv = createRealView($('#realview'), {
     onFocus: onRealFocus, t, starName, byId: (i) => S.byId.get(i), onZoomOut: (cam) => exitToGalaxy(cam), planetName: pName,
-    featureName: (body, f) => featureName(S.lang, body, f), onFeature: renderFeaturePanel, onDso: (o) => openDsoPanel(o), dsoName,
+    featureName: (body, f) => featureName(S.lang, body, f), onFeature: renderFeaturePanel, onDso: (o) => openDsoPanel(o), dsoName, layerName: (k) => L3(LAYERS[k].name), fixedQuality: !!store.get('ku.debug'),
+    sidePanel: panelRoom,
   });
   // warm the true-scale view's data while the visitor looks at the map
   setTimeout(() => prefetchViewData(), 1500);

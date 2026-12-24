@@ -73,14 +73,25 @@ function gcToHelioGal(Rk, beta, z) {
 }
 const gauss = (r) => { let u = 0; for (let k = 0; k < 4; k++) u += r(); return (u - 2) * 1.7320508; };
 
-/** Where to put each arm's label: a measured point well away from the Sun. */
+/** Labels along the arms. key: name to show; arm: index in armPaths(), −2 for the bar; far: beyond the measured part. */
 export function armAnchors() {
-  return ARMS.map((a) => {
-    const beta = a[1] + (a[2] - a[1]) * 0.55;
-    return { key: a[0], eq: galToEq(gcToHelioGal(armR(a, beta), beta, 0)) };
-  }).concat([
-    { key: 'bar', eq: galToEq(gcToHelioGal(2.6, 20, 0)) },
-  ]);
+  const at = (key, arm, beta) => ({ key, arm, eq: galToEq(gcToHelioGal(armAt(PATHS[arm], beta)[0], beta, 0)) });
+  return [
+    at('normaOuter', 0, -100), at('outer', 0, -322), at('scutumCentaurus', 1, 62), at('osc', 1, -205), at('sagittariusCarina', 2, 78), at('sagittariusCarina', 2, -95),
+    at('perseus', 3, 92), at('perseus', 3, -75), at('local', 4, 27), { key: 'bar', arm: -2, eq: galToEq(gcToHelioGal(2.9, -152, 0)) },
+  ];
+}
+/** Centre line of an arm (equatorial light years), its length in light years and the part of it with measured parallaxes. */
+export function armLine(i, step = 3) {
+  const a = PATHS[i], hi = a.path[0][0], lo = a.path[a.path.length - 1][0], pts = [];
+  let len = 0, seen = 0, prev = null, rMin = 99, rMax = 0;
+  for (let b = hi; b >= lo; b -= step) {
+    const [Rk] = armAt(a, b), g = gcToHelioGal(Rk, b, 0);
+    if (prev) { const d = Math.hypot(g[0] - prev[0], g[1] - prev[1]); len += d; if (a.seen.some(([x, y]) => b >= x && b <= y)) seen += d; }
+    prev = g; rMin = Math.min(rMin, Rk); rMax = Math.max(rMax, Rk);
+    pts.push(galToEq(g));
+  }
+  return { pts, len, seen: seen / len, rMin: rMin * KPC, rMax: rMax * KPC };
 }
 
 let mwCache = null;
@@ -93,9 +104,9 @@ let mwCache = null;
 export function milkyWay(n = 86000) {
   if (mwCache && mwCache.n === n) return mwCache;
   const r = rng(424242);
-  const pos = new Float32Array(n * 3), col = new Float32Array(n * 3), lum = new Float32Array(n);
+  const pos = new Float32Array(n * 3), col = new Float32Array(n * 3), lum = new Float32Array(n), part = new Float32Array(n).fill(-1);   // part: arm index, −2 bar, −1 the rest
   let k = 0;
-  const put = (g, c, l) => { const e = galToEq(g); pos.set(e, k * 3); col.set(c, k * 3); lum[k] = l; k++; };
+  const put = (g, c, l, a = -1) => { part[k] = a; const e = galToEq(g); pos.set(e, k * 3); col.set(c, k * 3); lum[k] = l; k++; };
   // spiral arms: the same number of points per degree along every arm
   const nArms = Math.round(n * 0.64), spans = PATHS.map(({ path }) => path[0][0] - path[path.length - 1][0]);
   const total = spans.reduce((x, y) => x + y, 0);
@@ -107,7 +118,7 @@ export function milkyWay(n = 86000) {
     const measured = arm.seen.some(([lo, hi]) => beta >= lo && beta <= hi);
     const [Rk, w] = armAt(arm, beta), dr = gauss(r) * w, z = gauss(r) * 0.06 * KPC;
     const hii = r() < 0.07;
-    put(gcToHelioGal(Rk + dr, beta + gauss(r) * 1.5, z), hii ? [1.0, 0.45, 0.55] : [0.72, 0.82, 1.0], (measured ? 1 : 0.75) * (hii ? 1.6 : 1));
+    put(gcToHelioGal(Rk + dr, beta + gauss(r) * 1.5, z), hii ? [1.0, 0.45, 0.55] : [0.72, 0.82, 1.0], (measured ? 1 : 0.75) * (hii ? 1.6 : 1), i);
   }
   while (k < n) {
     const u = r();
@@ -120,13 +131,13 @@ export function milkyWay(n = 86000) {
       const along = (r() * 2 - 1) * 5.0, across = gauss(r) * 0.6, z = gauss(r) * 0.25 * KPC;
       const ang = 28 * RAD;                            // near end at positive galactic longitude
       const x = along * Math.cos(ang) - across * Math.sin(ang), y = along * Math.sin(ang) + across * Math.cos(ang);
-      put([R0_LY - x * KPC, y * KPC, z - Z_SUN_LY], [1.0, 0.82, 0.58], 0.9);
+      put([R0_LY - x * KPC, y * KPC, z - Z_SUN_LY], [1.0, 0.82, 0.58], 0.9, -2);
     } else {                                           // boxy bulge
       const x = gauss(r) * 0.7, y = gauss(r) * 0.45, z = gauss(r) * 0.4;
       put([R0_LY - x * KPC, y * KPC, z * KPC - Z_SUN_LY], [1.0, 0.78, 0.5], 1.1);
     }
   }
-  mwCache = { n, pos, col, lum };
+  mwCache = { n, pos, col, lum, part };
   return mwCache;
 }
 

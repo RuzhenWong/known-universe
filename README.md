@@ -42,6 +42,13 @@ PORT=8091 ../run-local/start.sh
 ```
 环境变量：`KU_PORT`(8090)、`KU_DATA`(./data)、`KU_ADMIN_USER` / `KU_ADMIN_PASSWORD`（首次建立管理员，至少 12 位）、`KU_AUTO_UPDATE`(true)。
 
+## 恒星、行星与大尺度宇宙的画法
+- `js/starlook.js`：恒星表面、日珥、日冕和剖面。按温度、半径、质量分为对流、热星、巨星、白矮星、褐矮星五类；除太阳外都是推断，不是影像。日冕图案是预先算好的贴图（省显卡）。
+- `js/render.js`：行星着色器；外观由 `astro.js` 的 `planetLook()` 按类型和温度决定，每一类都要在 `basis.*` 里写明依据。
+- `js/cosmos.js`：本星系群、星系团、拉尼亚凯亚、宇宙网、可观测宇宙。有名字的天体用星表方向和距离，其余的点和流线是生成的示意，页面上已注明。各层在视野够大时才生成。
+- `js/structure.js`：剖面、旋臂和比例阶梯的三语文字。
+- 太慢时真实比例视图会自动降低分辨率（`realview.js` 的 `adapt`）；控制台设 `ku.debug` 可固定画质并得到 `window.__ku`。
+
 ## 部署（39.106.20.204）
 源码在服务器上构建：同步到 `/www/wwwroot/known-universe/src-build`，运行 `deploy.sh`（保留 `known-universe.jar.prev`）。`static/tex` 贴图只在服务器的 src-build 里，同步时不要删。
 nginx 路由 `/universe/`：`/www/server/panel/vhost/nginx/extension/a.bb/known-universe.conf`。

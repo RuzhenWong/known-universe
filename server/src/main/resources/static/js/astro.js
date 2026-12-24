@@ -144,13 +144,21 @@ export function planetLook(p) {
   if (!p.radius || !p.teq || !p.type) return { kind: 'unresolved', prov: 'unresolved', basis: ['unresolved'] };
   const prov = 'inferred';
   if (p.type === 'gas_giant' || p.type === 'ice_giant') {
-    if (p.type === 'ice_giant' && p.teq < 150) return { kind: 'icegiant', prov, basis: ['icegiant'] };
+    if (p.type === 'ice_giant') return p.teq < 150 ? { kind: 'icegiant', prov, basis: ['icegiant'] } : { kind: 'subneptune', prov, basis: [p.teq > 900 ? 'subneptuneHot' : 'subneptune'] };
     const cls = sudarsky(p.teq);
     return { kind: 'gas', cls, prov, basis: ['sudarsky' + cls] };
   }
-  if (p.teq < 120) return { kind: 'icy', prov, basis: ['icy'] };
+  // above about 1.6 Earth radii almost every planet measured well enough keeps a deep envelope of gas (Rogers 2015)
+  if (p.type === 'super_earth') return { kind: 'subneptune', prov, basis: [p.teq > 900 ? 'subneptuneHot' : 'subneptune'] };
+  if (p.teq < 150) return { kind: 'icy', prov, basis: ['icy'] };
   if (p.teq > 800) return { kind: 'lava', prov, basis: ['lava'] };
-  return { kind: 'barren', prov, basis: ['unknownSurface'], muted: true };
+  if (p.teq >= 180 && p.teq <= 310) {
+    // mild temperatures on paper; whether there is air or water is unknown, so one of the modelled possibilities is drawn
+    if (p.teq > 280) return { kind: 'venusian', prov, basis: ['maybeVenus'] };
+    if (p.teq < 205) return { kind: 'arid', prov, basis: ['maybeArid'] };
+    return p.period && p.period < 60 ? { kind: 'eyeball', prov, basis: ['maybeEyeball'] } : { kind: 'terran', prov, basis: ['maybeTerran'] };
+  }
+  return { kind: 'barren', prov, basis: ['unknownSurface'] };
 }
 
 /** Deterministic PRNG for visual variety (seeded per planet so every visitor sees the same picture). */

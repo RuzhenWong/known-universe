@@ -1,7 +1,7 @@
 // Schematic star-system view: distances compressed (display = k·√a), sizes not to scale.
 import * as THREE from 'three';
 import { OrbitControls } from '../lib/OrbitControls.js';
-import { isWhiteDwarf, starTeff, starRadius, starMass, luminosity, habitableZone, keplerPeriod, planetLook, solarPosition, rng } from './astro.js';
+import { specClass, isWhiteDwarf, starTeff, starRadius, starMass, luminosity, habitableZone, keplerPeriod, planetLook, solarPosition, rng } from './astro.js';
 import { makeStar, makePlanet, glowTexture } from './render.js';
 
 const LY_AU = 63241.077;
@@ -72,7 +72,7 @@ export function createSystemView(container, opts) {
     const teff = starTeff(star).t, R = starRadius(star).r;
     const starR = Math.max(0.6, Math.min(4.5, 1.4 * Math.pow(R, 0.35)));
     const isWD = isWhiteDwarf(star);
-    const sMesh = makeStar(teff, { seed: star.i, whiteDwarf: isWD, big: R > 5 });
+    const sMesh = makeStar(teff, { seed: star.i || 1, whiteDwarf: isWD, cls: specClass(star.sp), radius: R, mass: starMass(star), name: star.n });
     sMesh.scale.setScalar(starR);
     scene.add(sMesh);
     clickables.push({ obj: sMesh, kind: 'star', data: star });
@@ -155,7 +155,7 @@ export function createSystemView(container, opts) {
       const au = Math.hypot(dx, dy, dz) * LY_AU;
       const dir = new THREE.Vector3(dx, dz, -dy).normalize();
       const dd = Math.min(70, disp(Math.max(au, 1)) + 6);
-      const cm = makeStar(starTeff(c).t, { seed: c.i, whiteDwarf: isWhiteDwarf(c) });
+      const cm = makeStar(starTeff(c).t, { seed: c.i, whiteDwarf: isWhiteDwarf(c), cls: specClass(c.sp), radius: starRadius(c).r, mass: starMass(c), name: c.n });
       cm.scale.setScalar(Math.max(0.4, Math.min(3, 1.2 * Math.pow(starRadius(c).r, 0.35))));
       cm.position.copy(dir.multiplyScalar(dd));
       scene.add(cm);
