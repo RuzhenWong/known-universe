@@ -6,6 +6,7 @@ import { milkyWay, loadDeepSky, armAnchors, armLine, armPaths, dsoSizeLy } from 
 import { createCosmos, STAGES, GC } from './cosmos.js';
 import { ARM_INFO } from './structure.js';
 import { NOISE } from './noise.js';
+import { photo } from './textures.js';
 
 const PC = 3.26156;
 /** radius of the star catalogue, light years */
@@ -226,10 +227,10 @@ export function createMap(container, stars, opts) {
       mp.push(w.x, w.y, w.z); mc.push(...(DSO_COLOR[o.t] || [1, 1, 1])); ms.push(13);
       if (o.img) {
         const side = 2 * o.d * Math.tan(o.fov / 120 * Math.PI / 180);
-        const tex = new THREE.TextureLoader().load(`tex/dso/${o.id}.jpg`);
+        const pic = photo(`tex/dso/${o.id}.jpg`), tex = pic.tex;
         const m = new THREE.Mesh(new THREE.PlaneGeometry(side, side), new THREE.ShaderMaterial({ vertexShader: 'varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }',
           fragmentShader: DSO_FS, uniforms: { map: { value: tex }, fade: dsoFade }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }));
-        m.position.copy(w); m.userData.dso = o; m.userData.side = side;
+        m.position.copy(w); m.userData.dso = o; m.userData.side = side; m.userData.pic = pic;
         dsoGroup.add(m);
       }
       const el = document.createElement('div'); el.className = 'lbl dso t-' + o.t; labelLayer.appendChild(el); dsoLbl.set(o.id, el);
@@ -476,6 +477,7 @@ export function createMap(container, stars, opts) {
     for (const m of dsoGroup.children) {
       m.quaternion.copy(camera.quaternion);
       const o = m.userData.dso; m.visible = dsoShown(o, camD) || (o.t === 'gal' && camD < 1e5);
+      if (m.visible && !m.userData.pic.asked && (camD > 1500 || flight?.dso === o) && m.userData.side / camera.position.distanceTo(m.position) * pxPerRad * m.scale.x > 7) m.userData.pic.ask(flight?.dso === o);
       // from far off a galaxy would be a speck: keep its picture large enough to recognise
       m.scale.setScalar(o.t === 'gal' && camD > 1e5 ? Math.max(1, 62 * camera.position.distanceTo(m.position) / pxPerRad / m.userData.side) : 1);
     }
@@ -585,7 +587,7 @@ export function createMap(container, stars, opts) {
       const dir = o.w.clone().normalize();
       const fromD = camera.position.distanceTo(controls.target);
       controls.stopZoom();
-      flight = { t: 0, fromT: controls.target.clone(), toT: o.w.clone(), dir: camera.position.clone().sub(controls.target).normalize().lerp(dir.negate(), 0.5).normalize(), fromD, toD: size, speed: 0.012 };
+      flight = { t: 0, fromT: controls.target.clone(), toT: o.w.clone(), dir: camera.position.clone().sub(controls.target).normalize().lerp(dir.negate(), 0.5).normalize(), fromD, toD: size, speed: 0.012, dso: o };
       state.centerId = null;
     },
     setSector(sec) { state.sector = sec || null; refreshSizes(); },

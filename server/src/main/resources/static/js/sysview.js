@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { OrbitControls } from '../lib/OrbitControls.js';
 import { specClass, isWhiteDwarf, starTeff, starRadius, starMass, luminosity, habitableZone, keplerPeriod, planetLook, solarPosition, rng } from './astro.js';
 import { makeStar, makePlanet, glowTexture } from './render.js';
+import { sharpen } from './textures.js';
 
 const LY_AU = 63241.077;
 
@@ -188,6 +189,7 @@ export function createSystemView(container, opts) {
           it.obj.position.set(x, 0, z);
           if (it.obj.userData.setLight) it.obj.userData.setLight(new THREE.Vector3(-x, 0, -z));
           if (it.obj.userData.update) it.obj.userData.update(t, 0.016);
+          if (it.obj.userData.maps && camera.position.distanceTo(it.obj.position) < it.obj.scale.x * 14) sharpen(it.obj.userData.maps);
         });
         sMesh.userData.update(t);
         scene.children.forEach((o) => { if (o !== sMesh && o.userData.update && o.userData.flareStar !== undefined) o.userData.update(t); });

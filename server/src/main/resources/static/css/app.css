@@ -306,3 +306,4 @@ body.inview #scales { display: none; }
 .star-tools { display: flex; gap: 6px; margin-top: 10px; } .star-tools .btn { flex: 1; padding-left: 6px; padding-right: 6px; }
 .layer { margin: 8px 0; line-height: 1.5; font-size: 13px; }
 body.farout #legend, body.farout #mapbar .check:has(#chk-marks) { display: none; }
+.rv-load { position: absolute; left: 0; top: 0; z-index: 5; display: none; padding: 6px 14px; border-radius: 999px; background: rgba(0, 0, 0, 0.55); color: #e6eefc; font-size: 12px; white-space: nowrap; pointer-events: none; }

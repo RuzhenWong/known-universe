@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { blackbody, rng, SOLAR } from './astro.js';
 import { NOISE, CELLS } from './noise.js';
+import { surfaceMap } from './textures.js';
 export { makeStar } from './starlook.js';
 
 
@@ -188,19 +189,10 @@ void main(){
   float d=dot(normalize(vN),normalize(uLight)); float lit=smoothstep(-0.3,0.4,d);
   gl_FragColor=vec4(uColor,rim*lit*uStrength); }`;
 
-const texLoader = new THREE.TextureLoader();
-const texCache = new Map();
-function tex(name) {
-  if (!texCache.has(name)) {
-    const t = texLoader.load(`tex/${name}`);
-    t.colorSpace = THREE.NoColorSpace; // sampled raw and written raw by our shaders (no double conversion)
-    t.anisotropy = 4;
-    texCache.set(name, t);
-  }
-  return texCache.get(name);
-}
-const TEX = { mercury: '2k_mercury.jpg', venus: '2k_venus_atmosphere.jpg', earth: '2k_earth_daymap.jpg', mars: '2k_mars.jpg',
-  jupiter: '2k_jupiter.jpg', saturn: '2k_saturn.jpg', uranus: '2k_uranus.jpg', neptune: '2k_neptune.jpg', moon: '2k_moon.jpg' };
+let ringTex = null;
+const saturnRings = () => { if (!ringTex) { ringTex = new THREE.TextureLoader().load('tex/2k_saturn_ring_alpha.png'); ringTex.colorSpace = THREE.NoColorSpace; ringTex.anisotropy = 4; } return ringTex; };
+const TEX = { mercury: '2k_mercury', venus: '2k_venus_atmosphere', earth: '2k_earth_daymap', mars: '2k_mars',
+  jupiter: '2k_jupiter', saturn: '2k_saturn', uranus: '2k_uranus', neptune: '2k_neptune', moon: '2k_moon' };
 
 const V = (a) => new THREE.Vector3(a[0], a[1], a[2]);
 /** Colour of glowing matter at T kelvin, scaled so that 1000 K is a dull red and 2500 K a bright orange. */
@@ -260,11 +252,13 @@ export function makePlanet(p, look, detail = 1) {
   const r = rng(p.seed || 7);
   if (look.kind === 'texture') {
     const facts = SOLAR[p.texture] || {};
-    const m = new THREE.ShaderMaterial({ vertexShader: PL_VS, fragmentShader: TEX_FS, uniforms: { uMap: { value: tex(TEX[p.texture]) }, uLight: { value: light }, uNight: { value: 0 }, ...sh } });
+    const m = new THREE.ShaderMaterial({ vertexShader: PL_VS, fragmentShader: TEX_FS, uniforms: { uMap: { value: surfaceMap(TEX[p.texture]) }, uLight: { value: light }, uNight: { value: 0 }, ...sh } });
     mats.push(m);
     body.add(new THREE.Mesh(new THREE.SphereGeometry(1, 96, 64), m));
+    g.userData.maps = [TEX[p.texture]];
     if (facts.clouds) {
-      const cm = new THREE.ShaderMaterial({ vertexShader: PL_VS, fragmentShader: CLOUD_FS, transparent: true, depthWrite: false, uniforms: { uMap: { value: tex('2k_earth_clouds.jpg') }, uLight: { value: light }, ...sh } });
+      g.userData.maps.push('2k_earth_clouds');
+      const cm = new THREE.ShaderMaterial({ vertexShader: PL_VS, fragmentShader: CLOUD_FS, transparent: true, depthWrite: false, uniforms: { uMap: { value: surfaceMap('2k_earth_clouds') }, uLight: { value: light }, ...sh } });
       const clouds = new THREE.Mesh(new THREE.SphereGeometry(1.01, 96, 64), cm);
       clouds.userData.spin = 0.012;
       body.add(clouds);
@@ -315,7 +309,7 @@ export function makePlanet(p, look, detail = 1) {
 
 function makeRings(key, [inner, outer, opacity], light) {
   // rings sampled radially; the planet's shadow (cylinder along the light direction) darkens them
-  const uniforms = { uMap: { value: key === 'saturn' ? tex('2k_saturn_ring_alpha.png') : null }, uIn: { value: inner }, uOut: { value: outer },
+  const uniforms = { uMap: { value: key === 'saturn' ? saturnRings() : null }, uIn: { value: inner }, uOut: { value: outer },
     uLight: { value: light }, uCenter: { value: new THREE.Vector3() }, uR: { value: 1 }, uTex: { value: key === 'saturn' ? 1 : 0 }, uOpacity: { value: opacity } };
   const mat = new THREE.ShaderMaterial({
     transparent: true, side: THREE.DoubleSide, depthWrite: false, uniforms,
@@ -406,7 +400,8 @@ export function makeMoon(m) {
   }
   const sh = shadowUniforms();
   g.userData.shadow = sh;
-  const map = m.tex === 'moon' ? tex('2k_moon.jpg') : tex(`moons/${m.tex}.jpg`);
+  g.userData.maps = [m.tex === 'moon' ? '2k_moon' : `moons/${m.tex}`];
+  const map = surfaceMap(g.userData.maps[0]);
   const mat = new THREE.ShaderMaterial({
     vertexShader: PL_VS, fragmentShader: MOON_FS,
     uniforms: { uMap: { value: map }, uLight: { value: light }, uNoData: { value: MOON_NODATA.has(m.tex) ? 1 : 0 }, uLonOff: { value: MOON_LONOFF[m.tex] || 0 }, ...sh },

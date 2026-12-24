@@ -9,6 +9,7 @@ import {
 } from './astro.js';
 import { makeStar, makePlanet, makeMoon, makeAsteroids, glowTexture } from './render.js';
 import { bvToRgb } from './map.js';
+import { loadPreviews, sharpen, photo } from './textures.js';
 import { horizonFrame, altAz, raDec, magnitude, SHOWERS, eqToScene } from './earthsky.js';
 import { milkyWay, loadDeepSky, eqToGal, Z_SUN_LY } from './galaxy.js';
 
@@ -35,7 +36,7 @@ function loadSol() {
 }
 async function loadData(sol) { await Promise.all([loadSky(), sol ? loadSol() : null]); }
 /** Warm the caches in the background so the first system opens at once. */
-export function prefetchViewData() { loadSky().then(() => loadSol()).catch(() => {}); }
+export function prefetchViewData() { loadSky().then(() => loadSol()).then(loadPreviews).catch(() => {}); }
 
 const V3 = (a) => new THREE.Vector3(a[0], a[1], a[2]);
 const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
@@ -288,7 +289,6 @@ export function createRealView(container, opts) {
   }
 
   // famous deep-sky objects: real survey cut-outs placed at their true direction and angular size from this viewer
-  const dsoTex = new Map();
   function buildDso(viewerLy) {
     dsoQuads = [];
     const north = eqToScene([0, 0, 1]);
@@ -309,8 +309,8 @@ export function createRealView(container, opts) {
       g.setAttribute('position', new THREE.Float32BufferAttribute([...corner(1, 1), ...corner(-1, 1), ...corner(-1, -1), ...corner(1, -1)], 3));
       g.setAttribute('uv', new THREE.Float32BufferAttribute([0, 1, 1, 1, 1, 0, 0, 0], 2));
       g.setIndex([0, 2, 1, 0, 3, 2]);
-      if (!dsoTex.has(o.id)) { dsoTex.set(o.id, new THREE.TextureLoader().load(`tex/dso/${o.id}.jpg`)); }
-      const mat = new THREE.ShaderMaterial({ vertexShader: DSO_VS, fragmentShader: DSO_FS, uniforms: { map: { value: dsoTex.get(o.id) }, uAlpha: { value: 0 } },
+      q.pic = photo(`tex/dso/${o.id}.jpg`);
+      const mat = new THREE.ShaderMaterial({ vertexShader: DSO_VS, fragmentShader: DSO_FS, uniforms: { map: { value: q.pic.tex }, uAlpha: { value: 0 } },
         transparent: true, depthWrite: false, depthTest: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
       q.mesh = new THREE.Mesh(g, mat);
       bgScene.add(q.mesh);
@@ -322,6 +322,7 @@ export function createRealView(container, opts) {
       if (!q.mesh) continue;
       const o = q.o, fieldDeg = o.fov / 60 * q.k;
       const base = o.m != null && o.m < 4.5 ? 0.35 : 0.05;
+      if (!q.pic.asked && fieldDeg / fov * (container.clientHeight || 1) > (obs ? 14 : 45)) q.pic.ask(fieldDeg * 3 > fov);     // only once it would be more than a smudge
       const tel = Math.min(1, Math.max(0, (fieldDeg * 5 - fov) / (fieldDeg * 4)));
       // a long exposure is not what the eye sees through twilight: fade survey images out as the sky brightens
       const dark = obs?.ground ? Math.max(0, Math.min(1, 1 - (lastLight?.lum || 0) * 40)) : 1;
@@ -1040,6 +1041,23 @@ export function createRealView(container, opts) {
 
   // ---------------------------------------------------------------- loop
   const tmp = new THREE.Vector3();
+  // full surface maps only for bodies big enough on screen to need them; meanwhile say that a better picture is coming
+  const loadEl = document.createElement('div'); loadEl.className = 'rv-load'; container.appendChild(loadEl);
+  function updateMaps(w, h) {
+    const perRad = (h / 2) / Math.tan(camera.fov * Math.PI / 360);
+    let wait = null;
+    for (const b of bodies) {
+      const maps = b.obj?.userData.maps; if (!maps) continue;
+      const px = b.r / Math.max(b.r, camera.position.distanceTo(b.obj.position)) * perRad;       // radius in pixels
+      if ((px > 45 || (b === focus && !obs && (flight || px > 12))) && !sharpen(maps) && px > 30 && (b === focus || !wait)) wait = b;
+    }
+    loadEl.style.display = wait ? 'block' : 'none';
+    if (!wait) return;
+    tmp.copy(wait.obj.position).project(camera);
+    if (tmp.z > 1) { loadEl.style.display = 'none'; return; }
+    const txt = opts.t('rv.sharpening'); if (loadEl.textContent !== txt) loadEl.textContent = txt;
+    loadEl.style.transform = `translate(-50%, -50%) translate(${((tmp.x + 1) / 2 * w) | 0}px, ${((1 - tmp.y) / 2 * h) | 0}px)`;
+  }
   let insetX = 0, insetY = 0;
   // close-ups of stars and planets are heavy: on a slow device give up sharpness before smoothness
   let slowSum = 0, slowN = 0;
@@ -1164,6 +1182,7 @@ export function createRealView(container, opts) {
       b.label.classList.toggle('focus', b === focus);
     });
     updateLayers(w, h);
+    updateMaps(w, h);
     if (obs) { updateFeatures(0, 0); observerHud(w, h); } else {
       if (focus && focus.kind !== 'star' && focus.kind !== 'minor') loadFeatures(focus.key);
       updateFeatures(w, h);
