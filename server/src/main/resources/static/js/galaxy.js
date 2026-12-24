@@ -37,6 +37,35 @@ function armR(a, beta) {
   const psi = (beta < bk ? p1 : p2) * RAD;
   return Rk * Math.exp(-(beta - bk) * RAD * Math.tan(psi));
 }
+/**
+ * The arms over their whole length. The fits above only cover our side of the Galaxy, so the rest follows what the same
+ * paper says about it (sections 3.2 and 8.1, appendix A); it is an extrapolation and is drawn fainter:
+ *  - Norma starts at the near end of the bar, keeps a pitch near zero up to its tangency at l ≈ 328°, then winds round the
+ *    far side and becomes the Outer arm;
+ *  - Scutum–Centaurus goes on at ≈ 14° through G007.47+00.05 beyond the centre (R ≈ 12.4 kpc, Sanna et al. 2017) as the
+ *    Outer Scutum–Centaurus arm;
+ *  - Sagittarius–Carina comes from the far end of the bar near (X, Y) = (−3, −3) kpc and leaves its tangency at 10°;
+ *  - Perseus may start near (−3.5, −0.5) kpc and goes on at 9°. The point at β = 225° is ours: it keeps Perseus outside
+ *    Sagittarius, as the arms must not cross. The Local arm is only a short segment.
+ * path: [β, R kpc, width kpc], outward = decreasing β, log-spiral between points. seen: spans with measured parallaxes.
+ */
+const fit = (key, beta) => armR(ARMS.find((a) => a[0] === key), beta);
+const wind = (R0, deg, psi) => R0 * Math.exp(deg * RAD * Math.tan(psi * RAD));
+const PATHS = [
+  { seen: [[-6, 54], [-376, -289]], path: [[54, fit('normaOuter', 54), 0.14], [18, 4.46, 0.14], [-58, fit('normaOuter', -58), 0.18], [-289, fit('outer', 71), 0.55], [-342, 12.24, 0.65], [-440, fit('outer', -80), 0.7]] },
+  { seen: [[0, 104]], path: [[112, fit('scutumCentaurus', 112), 0.2], [23, 4.91, 0.23], [-36, fit('scutumCentaurus', -36), 0.29], [-192.4, 12.36, 0.49], [-267, wind(12.36, 74.6, 13.8), 0.62]] },
+  { seen: [[2, 97]], path: [[225, 4.24, 0.2], [97, fit('sagittariusCarina', 97), 0.27], [24, 6.04, 0.27], [-33, fit('sagittariusCarina', -33), 0.35], [-200, wind(fit('sagittariusCarina', -33), 167, 10), 0.5]] },
+  { seen: [[-23, 115]], path: [[262, 3.54, 0.2], [225, 4.9, 0.22], [115, fit('perseus', 115), 0.3], [40, 8.87, 0.35], [-23, fit('perseus', -23), 0.42], [-170, wind(fit('perseus', -23), 147, 9), 0.6]] },
+  { seen: [[-8, 34]], path: [[59, fit('local', 59), 0.31], [9, 8.26, 0.31], [-33, fit('local', -33), 0.31]] },
+];
+/** [R kpc, width kpc] of a path at azimuth β. */
+export function armAt({ path }, beta) {
+  let k = 1;
+  while (k < path.length - 1 && beta < path[k][0]) k++;
+  const [b0, r0, w0] = path[k - 1], [b1, r1, w1] = path[k], f = (b0 - beta) / (b0 - b1);
+  return [r0 * Math.pow(r1 / r0, f), w0 + (w1 - w0) * f];
+}
+export const armPaths = () => PATHS;
 /** Galactocentric (R kpc, β°, z ly) → heliocentric galactic light years (X → GC, Y → l = 90°, Z → NGP). */
 function gcToHelioGal(Rk, beta, z) {
   const r = Rk * KPC, b = beta * RAD;
@@ -58,34 +87,36 @@ let mwCache = null;
 /**
  * Point model of the Milky Way. It is a model, not an image: nobody has seen our galaxy from outside.
  * Thin exponential disk (scale length 2.6 kpc, Bland-Hawthorn & Gerhard 2016) + log-spiral arms (Reid 2019;
- * measured spans bright, extrapolations fainter) + long bar (half-length 5 kpc, 28° to the Sun–centre line,
+ * measured spans bright, the far side fainter) + long bar (half-length 5 kpc, 28° to the Sun–centre line,
  * Wegg et al. 2015) + boxy bulge. Returns equatorial ly, colour and an extinction weight for the sky band.
  */
-export function milkyWay(n = 70000) {
+export function milkyWay(n = 86000) {
   if (mwCache && mwCache.n === n) return mwCache;
   const r = rng(424242);
   const pos = new Float32Array(n * 3), col = new Float32Array(n * 3), lum = new Float32Array(n);
   let k = 0;
   const put = (g, c, l) => { const e = galToEq(g); pos.set(e, k * 3); col.set(c, k * 3); lum[k] = l; k++; };
+  // spiral arms: the same number of points per degree along every arm
+  const nArms = Math.round(n * 0.64), spans = PATHS.map(({ path }) => path[0][0] - path[path.length - 1][0]);
+  const total = spans.reduce((x, y) => x + y, 0);
+  while (k < nArms) {
+    let q = r() * total, i = 0;
+    while (q > spans[i]) q -= spans[i++];
+    const arm = PATHS[i], beta = arm.path[0][0] - q;
+    if (r() > Math.min(1, (spans[i] - q) / 50, (q + 3) / 12)) continue;     // the ends thin out instead of breaking off
+    const measured = arm.seen.some(([lo, hi]) => beta >= lo && beta <= hi);
+    const [Rk, w] = armAt(arm, beta), dr = gauss(r) * w, z = gauss(r) * 0.06 * KPC;
+    const hii = r() < 0.07;
+    put(gcToHelioGal(Rk + dr, beta + gauss(r) * 1.5, z), hii ? [1.0, 0.45, 0.55] : [0.72, 0.82, 1.0], (measured ? 1 : 0.75) * (hii ? 1.6 : 1));
+  }
   while (k < n) {
     const u = r();
-    if (u < 0.5) {                                     // spiral arms
-      const a = ARMS[(r() * ARMS.length) | 0];
-      const ext = 70;                                  // extrapolate each arm ±70° beyond its measured span
-      const beta = a[1] - ext + r() * (a[2] - a[1] + 2 * ext);
-      const measured = beta >= a[1] && beta <= a[2];
-      const Rk = armR(a, beta);
-      if (Rk < 3 || Rk > 17) continue;
-      const w = a[7] + 0.036 * Math.max(0, Rk - a[4]);
-      const dr = gauss(r) * w, z = gauss(r) * 0.06 * KPC;
-      const hii = r() < 0.07;
-      put(gcToHelioGal(Rk + dr, beta + gauss(r) * 1.5, z), hii ? [1.0, 0.45, 0.55] : [0.72, 0.82, 1.0], (measured ? 1 : 0.55) * (hii ? 1.6 : 1));
-    } else if (u < 0.82) {                             // smooth disk
+    if (u < 0.64) {                                    // smooth disk
       const Rk = -2.6 * Math.log(1 - r() * 0.995);
-      if (Rk < 2.5 || Rk > 18) continue;
+      if (Rk > 18 || (Rk < 2.5 && r() > 0.3)) continue;   // thinner inside, where bar and bulge dominate
       const b = r() * 360, z = gauss(r) * 0.3 * KPC * 0.6;
       put(gcToHelioGal(Rk, b, z), [1.0, 0.9, 0.76], 0.7);
-    } else if (u < 0.93) {                             // bar
+    } else if (u < 0.86) {                             // bar
       const along = (r() * 2 - 1) * 5.0, across = gauss(r) * 0.6, z = gauss(r) * 0.25 * KPC;
       const ang = 28 * RAD;                            // near end at positive galactic longitude
       const x = along * Math.cos(ang) - across * Math.sin(ang), y = along * Math.sin(ang) + across * Math.cos(ang);
